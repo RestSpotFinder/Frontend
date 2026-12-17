@@ -8,7 +8,14 @@ import {
   Loading,
   RestAreaDetail,
 } from '../'
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import {
+  Suspense,
+  useState,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useCallback,
+} from 'react'
 import { Place, Route, RouteHistory } from '@/types'
 import { useGetRestSpots, useGetSleepSpots } from '@/apis/hooks'
 import {
@@ -42,15 +49,18 @@ const Main = () => {
   // 휴게소 선택은 이름이 아니라 id 로 구분한다 (같은 이름의 상·하행 휴게소가 있다)
   const [hoveredRestSpot, setHoveredRestSpot] = useState<number | null>(null)
   const [clickedRestSpot, setClickedRestSpot] = useState<number | null>(null)
-  const [routeHistory, setRouteHistory] = useState<RouteHistory[]>([])
-  const [placeHistory, setPlaceHistory] = useState<Place[]>([])
+  const [routeHistory, setRouteHistory] = useState(() =>
+    readHistory<RouteHistory>('route'),
+  )
+  const [placeHistory, setPlaceHistory] = useState(() =>
+    readHistory<Place>('place'),
+  )
   const [clickedPlaceHistory, setClickedPlaceHistory] = useState<boolean>(false)
   const [selectedRestArea, setSelectedRestArea] = useState<number | null>(null)
   const [isSearching, setIsSearching] = useState<boolean>(false)
   const [searchError, setSearchError] = useState<string>('')
-  const [mapRef, setMapRef] = useState<React.RefObject<naver.maps.Map> | null>(
-    null,
-  )
+  const [mapRef, setMapRef] =
+    useState<React.RefObject<naver.maps.Map | null> | null>(null)
 
   // navWidthPx 계산 (px 단위)
   const navWidthPx = useMemo(() => {
@@ -71,7 +81,7 @@ const Main = () => {
 
   // 지도 준비 완료 시 mapRef 저장
   const handleMapReady = useCallback(
-    (mapRef: React.RefObject<naver.maps.Map>) => {
+    (mapRef: React.RefObject<naver.maps.Map | null>) => {
       setMapRef(mapRef)
     },
     [],
@@ -190,31 +200,39 @@ const Main = () => {
     }
   }
 
-  useEffect(() => {
-    setPlaceHistory(readHistory<Place>('place'))
-    setRouteHistory(readHistory<RouteHistory>('route'))
-  }, [])
-
   // 최근 검색한 장소 클릭 이벤트 처리
+  const searchFromPlaceHistory = useEffectEvent(handleClickSearchRoutes)
   useEffect(() => {
     if (startPlace && goalPlace && clickedPlaceHistory) {
-      handleClickSearchRoutes()
+      // 최근 장소로 출발지·도착지가 채워지는 순간 길찾기를 시작한다
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 검색 시작은 상태가 다 채워진 뒤에만 알 수 있다
+      searchFromPlaceHistory()
     }
   }, [startPlace, goalPlace, clickedPlaceHistory])
 
   // PathInfo가 보일 때 항상 첫 번째 경로가 클릭되게
-  useEffect(() => {
+  const [prevRouteView, setPrevRouteView] = useState({
+    routeList,
+    showRouteList,
+  })
+  if (
+    prevRouteView.routeList !== routeList ||
+    prevRouteView.showRouteList !== showRouteList
+  ) {
+    setPrevRouteView({ routeList, showRouteList })
     if (routeList && showRouteList && routeList.length > 0) {
       setClickedRouteIndex(1)
       setSelectedRoute(routeList[0])
       setRestSpotModalOpen(true)
     }
-  }, [routeList, showRouteList])
+  }
 
   // selectedRoute가 바뀌면 상세패널 닫기
-  useEffect(() => {
+  const [prevSelectedRoute, setPrevSelectedRoute] = useState(selectedRoute)
+  if (prevSelectedRoute !== selectedRoute) {
+    setPrevSelectedRoute(selectedRoute)
     setSelectedRestArea(null)
-  }, [selectedRoute])
+  }
 
   return (
     <div className="box-border flex h-screen overflow-x-hidden">
@@ -282,26 +300,29 @@ const Main = () => {
         </div>
       </div>
 
-      <div className="box-border h-screen flex-grow overflow-x-hidden">
-        <NaverMap
-          start={startPlace}
-          goal={goalPlace}
-          routeList={routeList}
-          selectedRoute={selectedRoute}
-          setSelectedRoute={setSelectedRoute}
-          restSpotList={routeVisible ? restSpotList : undefined}
-          sleepSpotList={routeVisible ? sleepSpotList : undefined}
-          leftInsetPx={restSpotModalOpen ? navWidthPx * 0.95 : 0}
-          setClickedRestSpot={setClickedRestSpot}
-          clickedRestSpot={clickedRestSpot}
-          onMapReady={handleMapReady}
-        />
+      <div className="box-border h-screen grow overflow-x-hidden">
+        {/* 지도 SDK 가 준비될 때까지 지도 자리만 비워 둔다 */}
+        <Suspense fallback={null}>
+          <NaverMap
+            start={startPlace}
+            goal={goalPlace}
+            routeList={routeList}
+            selectedRoute={selectedRoute}
+            setSelectedRoute={setSelectedRoute}
+            restSpotList={routeVisible ? restSpotList : undefined}
+            sleepSpotList={routeVisible ? sleepSpotList : undefined}
+            leftInsetPx={restSpotModalOpen ? navWidthPx * 0.95 : 0}
+            setClickedRestSpot={setClickedRestSpot}
+            clickedRestSpot={clickedRestSpot}
+            onMapReady={handleMapReady}
+          />
+        </Suspense>
       </div>
       {/* RestAreaInfo와 RestAreaDetail을 flex row로 나란히 */}
       {selectedRoute && restSpotModalOpen && (
         <>
           <div
-            className="fixed z-30 flex h-[100%] w-[28em] scale-90 flex-col backdrop-blur transition-[left,transform] duration-300 max-md:w-[72vw]"
+            className="fixed z-30 flex h-full w-[28em] scale-90 flex-col backdrop-blur-sm transition-[left,transform] duration-300 max-md:w-[72vw]"
             style={{ left: navWidthPx, top: 0 }}
           >
             <RestAreaInfo
@@ -323,7 +344,7 @@ const Main = () => {
           </div>
           {selectedRestArea && (
             <div
-              className="fixed z-40 flex h-[100%] w-[28em] scale-90 flex-col transition-[left,transform] duration-300"
+              className="fixed z-40 flex h-full w-[28em] scale-90 flex-col transition-[left,transform] duration-300"
               style={{ left: `calc(${navWidthPx}px + 27em)`, top: 0 }}
             >
               <RestAreaDetail

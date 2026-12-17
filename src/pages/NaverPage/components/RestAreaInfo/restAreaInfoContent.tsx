@@ -83,7 +83,7 @@ const RestAreaInfoContent = ({
           {type === '화물차휴게소' && '🚚'}
           {type === '간이휴게소' && '🏠'}
         </span>
-        <span className="absolute left-1/2 top-[70%] w-full -translate-x-1/2 text-center text-[0.525rem] font-bold text-black">
+        <span className="absolute top-[70%] left-1/2 w-full -translate-x-1/2 text-center text-[0.525rem] font-bold text-black">
           {type}
         </span>
       </header>

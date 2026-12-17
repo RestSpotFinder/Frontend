@@ -43,11 +43,11 @@ const RestAreaInfo = ({
 
   return (
     <div className="flex h-full flex-row">
-      <div className="relative box-border flex h-full w-[100%] min-w-[20em] max-w-[28em] flex-col overflow-hidden rounded-2xl bg-white shadow-[2px_0_15px_rgba(0,0,0,0.2)]">
+      <div className="relative box-border flex h-full w-full max-w-[28em] min-w-[20em] flex-col overflow-hidden rounded-2xl bg-white shadow-[2px_0_15px_rgba(0,0,0,0.2)]">
         {route && <PathInfoContent ranking={clickedRouteIndex} route={route} />}
         {isActive && (
           <button
-            className="absolute right-4 top-4 z-10 flex h-[40px] w-[40px] items-center justify-center border border-gray-200 bg-white p-1 text-xl text-gray-400 transition-colors hover:text-gray-600"
+            className="absolute top-4 right-4 z-10 flex h-[40px] w-[40px] items-center justify-center border border-gray-200 bg-white p-1 text-xl text-gray-400 transition-colors hover:text-gray-600"
             onClick={() => setRestSpotModalOpen(false)}
             aria-label="닫기"
             type="button"
@@ -59,7 +59,7 @@ const RestAreaInfo = ({
           <span className="text-crimson text-[0.83rem]">더블 클릭시 </span>
           휴게소 정보 페이지로 이동합니다.
         </p>
-        <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-track-[#f1f1f1] scrollbar-thumb-[#c1c1c1]">
+        <div className="flex-1 scrollbar-thin scrollbar-thumb-[#c1c1c1] scrollbar-track-[#f1f1f1] overflow-y-auto">
           {isFetching ? (
             <Loading />
           ) : (

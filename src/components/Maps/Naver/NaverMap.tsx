@@ -5,7 +5,9 @@ import {
   Polyline,
 } from 'react-naver-maps'
 import {
+  useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   Dispatch,
   SetStateAction,
@@ -16,7 +18,7 @@ import { CustomMarker, RestSpotMarker, SleepSpotMarker } from '@/components'
 import { Place, Route, RestSpot, SleepSpot } from '@/types'
 import { boundsOf } from '@/lib/route'
 import InfoWindow from './InfoWindow'
-import ReactDOMServer from 'react-dom/server'
+import { renderToString } from 'react-dom/server'
 
 interface NaverProps {
   start?: Place | null
@@ -31,7 +33,7 @@ interface NaverProps {
   leftInsetPx?: number
   setClickedRestSpot: Dispatch<SetStateAction<number | null>>
   clickedRestSpot: number | null
-  onMapReady?: (mapRef: React.RefObject<naver.maps.Map>) => void
+  onMapReady?: (mapRef: React.RefObject<naver.maps.Map | null>) => void
 }
 
 const Naver = ({
@@ -49,35 +51,35 @@ const Naver = ({
   onMapReady,
 }: NaverProps) => {
   const navermaps = useNavermaps()
-  const mapRef = useRef<naver.maps.Map>(null)
+  const mapRef = useRef<naver.maps.Map | null>(null)
   const [hoveredSpotName, setHoveredSpotName] = useState<string>('')
   const [hoveredSpotPosition, setHoveredSpotPosition] = useState<{
     lat: number
     lng: number
   } | null>(null)
-  const [infoWindow, setInfoWindow] = useState<naver.maps.InfoWindow | null>(
-    null,
+
+  // 지도가 만들어지는 순간 바깥(Main)에 알린다
+  const handleMapRef = useCallback(
+    (map: naver.maps.Map | null) => {
+      mapRef.current = map
+      if (map) onMapReady?.(mapRef)
+    },
+    [onMapReady],
   )
 
   useEffect(() => {
-    if (mapRef.current && onMapReady) {
-      onMapReady(mapRef)
-    }
-  }, [mapRef.current, onMapReady])
+    if (!start) return
+    mapRef.current?.setCenter(
+      new naver.maps.LatLng(parseFloat(start.lat), parseFloat(start.lng)),
+    )
+  }, [start])
 
   useEffect(() => {
-    start &&
-      mapRef.current?.setCenter(
-        new naver.maps.LatLng(parseFloat(start.lat), parseFloat(start.lng)),
-      )
-  }, [start, mapRef])
-
-  useEffect(() => {
-    goal &&
-      mapRef.current?.setCenter(
-        new naver.maps.LatLng(parseFloat(goal.lat), parseFloat(goal.lng)),
-      )
-  }, [goal, mapRef])
+    if (!goal) return
+    mapRef.current?.setCenter(
+      new naver.maps.LatLng(parseFloat(goal.lat), parseFloat(goal.lng)),
+    )
+  }, [goal])
 
   // 경로마다 좌표가 수천 개라, 렌더링할 때마다 LatLng 객체를 다시 만들지 않도록 기억해 둔다
   const routePaths = useMemo(
@@ -92,8 +94,9 @@ const Naver = ({
     [routeList, navermaps],
   )
 
-  // 경로를 고르면 경로 전체가 보이도록 지도를 맞춘다
-  useEffect(() => {
+  // 경로를 고르면 경로 전체가 보이도록 지도를 맞춘다.
+  // 패널 폭이 바뀌었다고 다시 맞추지는 않도록 경로가 바뀔 때만 실행한다
+  const fitToSelectedRoute = useEffectEvent(() => {
     const bounds = selectedRoute && boundsOf(selectedRoute.path)
     if (!bounds || !mapRef.current) return
 
@@ -108,7 +111,11 @@ const Naver = ({
       ),
       { top: 60, right: 60, bottom: 60, left },
     )
-  }, [selectedRoute?.routeId])
+  })
+  const selectedRouteId = selectedRoute?.routeId
+  useEffect(() => {
+    fitToSelectedRoute()
+  }, [selectedRouteId])
 
   const handleClickRoute = (routeOption: string) => {
     setSelectedRoute(
@@ -126,49 +133,34 @@ const Naver = ({
     setHoveredSpotPosition(null)
   }
 
-  // InfoWindow 네이티브로 관리
+  // 마우스를 올린 지점에 이름 창을 띄우고, 바뀌거나 사라지면 이전 창을 닫는다
   useEffect(() => {
-    if (!mapRef.current) return
-    if (hoveredSpotName && hoveredSpotPosition) {
-      // 기존 InfoWindow 제거
-      if (infoWindow) infoWindow.setMap(null)
-      const iw = new navermaps.InfoWindow({
-        content: ReactDOMServer.renderToString(
-          <InfoWindow name={hoveredSpotName} />,
-        ),
-        position: new navermaps.LatLng(
-          hoveredSpotPosition.lat,
-          hoveredSpotPosition.lng,
-        ),
-        pixelOffset: new navermaps.Point(0, -24),
-        backgroundColor: 'transparent',
-        borderColor: 'transparent',
-        borderWidth: 0,
-        disableAnchor: true,
-      })
-      iw.setMap(mapRef.current)
-      setInfoWindow(iw)
-    } else {
-      if (infoWindow) {
-        infoWindow.setMap(null)
-        setInfoWindow(null)
-      }
-    }
+    const map = mapRef.current
+    if (!map || !hoveredSpotName || !hoveredSpotPosition) return
 
-    return () => {
-      if (infoWindow) {
-        infoWindow.setMap(null)
-        setInfoWindow(null)
-      }
-    }
-  }, [hoveredSpotName, hoveredSpotPosition])
+    const infoWindow = new navermaps.InfoWindow({
+      content: renderToString(<InfoWindow name={hoveredSpotName} />),
+      position: new navermaps.LatLng(
+        hoveredSpotPosition.lat,
+        hoveredSpotPosition.lng,
+      ),
+      pixelOffset: new navermaps.Point(0, -24),
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
+      borderWidth: 0,
+      disableAnchor: true,
+    })
+    infoWindow.setMap(map)
+
+    return () => infoWindow.setMap(null)
+  }, [hoveredSpotName, hoveredSpotPosition, navermaps])
 
   return (
     <MapDiv style={{ width: '100%', height: '100dvh' }}>
       <NaverMap
         defaultCenter={new navermaps.LatLng(37.3595704, 127.105399)}
         defaultZoom={12}
-        ref={mapRef}
+        ref={handleMapRef}
       >
         {start && (
           <CustomMarker

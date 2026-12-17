@@ -53,7 +53,7 @@ const RestAreaDetail = ({ restAreaId, onClose }: Props) => {
     <div className="relative flex w-full max-w-[420px] flex-col gap-4 overflow-hidden rounded-xl bg-white p-[10px]">
       {/* X 버튼 */}
       <button
-        className="absolute right-4 top-4 z-10 flex h-[30px] w-[30px] items-center justify-center border border-gray-200 bg-white p-1 text-xl text-gray-400 transition-colors hover:text-gray-600"
+        className="absolute top-4 right-4 z-10 flex h-[30px] w-[30px] items-center justify-center border border-gray-200 bg-white p-1 text-xl text-gray-400 transition-colors hover:text-gray-600"
         onClick={onClose}
         aria-label="닫기"
         type="button"
@@ -62,18 +62,18 @@ const RestAreaDetail = ({ restAreaId, onClose }: Props) => {
       </button>
       {/* 대표 이미지 16:9 + 오버레이 */}
       <div className="flex flex-col gap-2 pb-2">
-        <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl">
+        <div className="relative aspect-video w-full overflow-hidden rounded-xl">
           <img
             src={detail.mainImage ? detail.mainImage : noRestarea}
             alt="휴게소 이미지 16:9"
             className="h-full w-full rounded-xl object-cover"
           />
-          <div className="absolute left-0 top-0 flex h-full w-full flex-col justify-end gap-2 rounded-xl bg-gradient-to-t from-black/60 to-transparent p-4">
-            <div className="flex items-center gap-2 text-lg font-bold text-white drop-shadow">
+          <div className="absolute top-0 left-0 flex h-full w-full flex-col justify-end gap-2 rounded-xl bg-linear-to-t from-black/60 to-transparent p-4">
+            <div className="flex items-center gap-2 text-lg font-bold text-white drop-shadow-sm">
               <FaMapMarkerAlt className="inline-block text-pink-300" />
               {detail.name}
             </div>
-            <div className="flex items-center gap-2 text-xs font-medium text-white drop-shadow">
+            <div className="flex items-center gap-2 text-xs font-medium text-white drop-shadow-sm">
               {detail.routeName} <span className="opacity-60">|</span>{' '}
               {detail.routeDirection} <span className="opacity-60">|</span>{' '}
               {detail.type}

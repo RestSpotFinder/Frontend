@@ -59,13 +59,11 @@ const PathInfo = ({
 
   return (
     <div className="box-border flex h-full flex-col overflow-y-auto">
-      <p className="border-b border-t border-black/10 px-4 py-3 text-[0.775rem] font-semibold tracking-[-0.1em] text-black/80">
-        <span className="text-crimson text-shadow-sm text-[0.83rem]">
-          더블 클릭시
-        </span>{' '}
-        경로상 휴게소 정보가 표시됩니다.
+      <p className="border-t border-b border-black/10 px-4 py-3 text-[0.775rem] font-semibold -tracking-widest text-black/80">
+        <span className="text-crimson text-[0.83rem]">더블 클릭시</span> 경로상
+        휴게소 정보가 표시됩니다.
       </p>
-      <div className="box-border flex-grow overflow-y-auto scrollbar-none">
+      <div className="box-border grow scrollbar-none overflow-y-auto">
         {routeList?.map((route, index) => {
           return (
             <div
@@ -99,7 +97,7 @@ const PathInfo = ({
           <></>
         )}
       </div>
-      <p className="border-b border-t border-black/10 px-4 py-3 text-[0.775rem] font-semibold tracking-[-0.1em] text-black/80">
+      <p className="border-t border-b border-black/10 px-4 py-3 text-[0.775rem] font-semibold -tracking-widest text-black/80">
         {startPlace?.name} {`->`} {goalPlace?.name}
       </p>
     </div>

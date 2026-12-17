@@ -15,11 +15,12 @@ interface InputProps {
   place: Place | null
   setPlace: Dispatch<SetStateAction<Place | null>>
   type: 'start' | 'goal'
-  isReset: boolean
+  /** 다시입력을 누를 때마다 바뀌는 값 */
+  resetCount: number
   setShowRouteList: Dispatch<SetStateAction<boolean>>
   setRestSpotModalOpen: Dispatch<SetStateAction<boolean>>
   addPlaceHistory: (place: Place) => void
-  inputRef?: React.RefObject<HTMLInputElement>
+  inputRef?: React.RefObject<HTMLInputElement | null>
   moveToLocation?: (lat: number, lng: number, zoom?: number) => void
 }
 
@@ -44,7 +45,7 @@ const InputText = ({
   place,
   setPlace,
   type,
-  isReset,
+  resetCount,
   setShowRouteList,
   setRestSpotModalOpen,
   addPlaceHistory,
@@ -67,7 +68,8 @@ const InputText = ({
 
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
     const inputValue = e.target.value
-    inputValue === '' ? setPlaceList([]) : setModalIsOpen(true)
+    if (inputValue === '') setPlaceList([])
+    else setModalIsOpen(true)
     setSearchKeyword(inputValue)
 
     // inputText 변경 시 화면 초기화
@@ -103,34 +105,34 @@ const InputText = ({
     return koreanConsonantRange.test(char)
   }
 
-  useEffect(() => {
-    if (isSingleConsonant(debouncedPlace) || debouncedPlace === '') {
-      setPlaceList([])
+  // 비었거나 초성 한 글자뿐이면 검색하지 않고 목록도 보이지 않는다
+  const canSearch = debouncedPlace !== '' && !isSingleConsonant(debouncedPlace)
 
-      return
-    }
+  useEffect(() => {
+    if (!canSearch) return
 
     if (isAddress(debouncedPlace)) {
       refetchByAddress().then(res => setPlaceList(res.data))
     } else {
       refetchByKeyword().then(res => setPlaceList(res.data))
     }
-  }, [debouncedPlace, refetchByAddress, refetchByKeyword])
+  }, [canSearch, debouncedPlace, refetchByAddress, refetchByKeyword])
 
-  useEffect(() => {
-    if (isReset) {
-      setSearchKeyword('')
-      setPlaceList([])
-      setModalIsOpen(false)
-    }
-  }, [isReset])
+  // 다시입력을 누르면 입력과 검색 결과를 비운다
+  const [prevResetCount, setPrevResetCount] = useState(resetCount)
+  if (resetCount !== prevResetCount) {
+    setPrevResetCount(resetCount)
+    setSearchKeyword('')
+    setPlaceList([])
+    setModalIsOpen(false)
+  }
 
   // place가 null이 될 때 searchKeyword도 초기화
-  useEffect(() => {
-    if (place === null) {
-      setSearchKeyword('')
-    }
-  }, [place])
+  const [prevPlace, setPrevPlace] = useState(place)
+  if (place !== prevPlace) {
+    setPrevPlace(place)
+    if (place === null) setSearchKeyword('')
+  }
 
   return (
     <div
@@ -151,17 +153,24 @@ const InputText = ({
           setModalIsOpen(false)
         }}
       />
-      {placeList && placeList.length > 0 && searchKeyword && modalIsOpen && (
-        <div className="resultBox">
-          {placeList?.map((place, index) => (
-            <div key={index} onMouseDown={e => handleClickPlace({ e, place })}>
-              <p>{place.name}</p>
-              <p>{place.category}</p>
-              <p>{place.address}</p>
-            </div>
-          ))}
-        </div>
-      )}
+      {canSearch &&
+        placeList &&
+        placeList.length > 0 &&
+        searchKeyword &&
+        modalIsOpen && (
+          <div className="resultBox">
+            {placeList?.map((place, index) => (
+              <div
+                key={index}
+                onMouseDown={e => handleClickPlace({ e, place })}
+              >
+                <p>{place.name}</p>
+                <p>{place.category}</p>
+                <p>{place.address}</p>
+              </div>
+            ))}
+          </div>
+        )}
     </div>
   )
 }

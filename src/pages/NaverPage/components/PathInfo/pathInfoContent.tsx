@@ -30,13 +30,13 @@ const PathInfoContent = ({
 
   return (
     <div
-      className={` cursor-pointer px-4 py-4 transition-all duration-150 ${
+      className={`cursor-pointer px-4 py-4 transition-all duration-150 ${
         clickedId === ranking ? 'bg-blue-50' : 'bg-white'
       }`}
     >
       {/* First line: Ranking badge + optionText */}
       <div className="relative flex items-baseline gap-3 pl-7 text-[0.8em] font-extrabold tracking-tight text-blue-600">
-        <span className="absolute left-0 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-blue-500 align-baseline text-xs font-semibold text-white shadow-sm">
+        <span className="absolute top-1/2 left-0 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-blue-500 align-baseline text-xs font-semibold text-white shadow-xs">
           {ranking}
         </span>
         <span className="align-baseline">{optionText}</span>

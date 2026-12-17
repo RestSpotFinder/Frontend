@@ -20,7 +20,7 @@ const SleepAreaInfoContent = ({ sleepSpot }: SleepAreaInfoContentProps) => {
     <div className="flex items-center gap-3 bg-indigo-50/40 px-4 py-2">
       <header className="relative mr-8 flex h-10 w-12 items-center justify-center pb-3">
         <span className="text-xl">🌙</span>
-        <span className="absolute left-1/2 top-[70%] w-full -translate-x-1/2 text-center text-[0.525rem] font-bold text-indigo-900">
+        <span className="absolute top-[70%] left-1/2 w-full -translate-x-1/2 text-center text-[0.525rem] font-bold text-indigo-900">
           졸음쉼터
         </span>
       </header>

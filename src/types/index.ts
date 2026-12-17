@@ -1,4 +1,3 @@
-// eslint-disable-next-line import/export
 export interface Place {
   name?: string
   lat: string
@@ -90,8 +89,7 @@ export interface SleepSpot {
 
 /** 경로 위의 쉴 곳: 휴게소 또는 졸음쉼터 */
 export type RouteStop =
-  | { kind: 'rest'; spot: RestSpot }
-  | { kind: 'sleep'; spot: SleepSpot }
+  { kind: 'rest'; spot: RestSpot } | { kind: 'sleep'; spot: SleepSpot }
 
 export interface DetailRestSpot {
   mainPngUrl: string

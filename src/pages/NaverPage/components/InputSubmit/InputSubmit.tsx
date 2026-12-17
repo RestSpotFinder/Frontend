@@ -1,4 +1,4 @@
-import { SetStateAction, useEffect, useState, Dispatch, useRef } from 'react'
+import { SetStateAction, useState, Dispatch, useRef } from 'react'
 import { Route, Place } from '@/types'
 import InputText from './inputText.tsx'
 import { debounce } from 'lodash'
@@ -33,15 +33,13 @@ const InputSubmit = ({
   addPlaceHistory,
   moveToLocation,
 }: InputSubmitProps) => {
-  const [isReset, setIsReset] = useState<boolean>(false)
-  useEffect(() => {
-    isReset && setIsReset(false)
-  }, [setIsReset, isReset])
+  // 다시입력을 누를 때마다 1씩 늘려 입력칸에 초기화를 알린다
+  const [resetCount, setResetCount] = useState(0)
 
   const handleClickReset = () => {
     setStartPlace(null)
     setGoalPlace(null)
-    setIsReset(true)
+    setResetCount(count => count + 1)
     setRestSpotModalOpen(false)
     setShowRouteList(false)
     setRouteList([])
@@ -87,7 +85,7 @@ const InputSubmit = ({
           place={startPlace}
           setPlace={setStartPlace}
           type={'start'}
-          isReset={isReset}
+          resetCount={resetCount}
           setShowRouteList={setShowRouteList}
           setRestSpotModalOpen={setRestSpotModalOpen}
           addPlaceHistory={addPlaceHistory}
@@ -99,7 +97,7 @@ const InputSubmit = ({
           place={goalPlace}
           setPlace={setGoalPlace}
           type={'goal'}
-          isReset={isReset}
+          resetCount={resetCount}
           setShowRouteList={setShowRouteList}
           setRestSpotModalOpen={setRestSpotModalOpen}
           addPlaceHistory={addPlaceHistory}
