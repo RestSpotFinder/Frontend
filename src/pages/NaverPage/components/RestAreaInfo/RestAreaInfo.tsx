@@ -1,6 +1,7 @@
 import PathInfoContent from '../PathInfo/pathInfoContent'
 import RestAreaInfoContent from './restAreaInfoContent'
-import { RestSpot, PathInfoType } from '@/types'
+import { RestSpot, PathInfoType, RouteStop } from '@/types'
+import SleepAreaInfoContent from './sleepAreaInfoContent'
 import { Loading } from '..'
 import { Dispatch, SetStateAction } from 'react'
 
@@ -8,13 +9,15 @@ interface RestAreaInfoProps {
   route: PathInfoType | undefined
   restSpotModalOpen: boolean
   setRestSpotModalOpen: Dispatch<SetStateAction<boolean>>
-  hoveredRestSpot: string
-  setHoveredRestSpot: Dispatch<SetStateAction<string>>
-  clickedRestSpot: string
-  setClickedRestSpot: Dispatch<SetStateAction<string>>
+  hoveredRestSpot: number | null
+  setHoveredRestSpot: Dispatch<SetStateAction<number | null>>
+  clickedRestSpot: number | null
+  setClickedRestSpot: Dispatch<SetStateAction<number | null>>
   clickedRouteIndex: number
   isActive: boolean
   restSpotList: RestSpot[] | undefined
+  /** 휴게소와 졸음쉼터를 출발지에서 가까운 순서로 합친 목록 */
+  stopList: RouteStop[]
   isLoading: boolean
   isFetching: boolean
   setSelectedRestArea: (v: number | null) => void
@@ -30,6 +33,7 @@ const RestAreaInfo = ({
   clickedRouteIndex,
   isActive,
   restSpotList,
+  stopList,
   isFetching,
   setSelectedRestArea,
 }: RestAreaInfoProps) => {
@@ -69,7 +73,17 @@ const RestAreaInfo = ({
                 </p>
               ) : (
                 <div>
-                  {restSpotList?.map(value => {
+                  {stopList.map(stop => {
+                    if (stop.kind === 'sleep') {
+                      return (
+                        <SleepAreaInfoContent
+                          key={`sleep-${stop.spot.sleepAreaId}`}
+                          sleepSpot={stop.spot}
+                        />
+                      )
+                    }
+                    const value = stop.spot
+
                     return (
                       <RestAreaInfoContent
                         key={value.restAreaId}
@@ -83,6 +97,8 @@ const RestAreaInfo = ({
                         routeName={value.routeName}
                         naverMapUrl={value.naverMapUrl}
                         nextRestAreaDistance={value.nextRestAreaDistance}
+                        distanceFromStart={value.distanceFromStart}
+                        minutesFromStart={value.minutesFromStart}
                         hoveredRestSpot={hoveredRestSpot}
                         setHoveredRestSpot={setHoveredRestSpot}
                         clickedRestSpot={clickedRestSpot}

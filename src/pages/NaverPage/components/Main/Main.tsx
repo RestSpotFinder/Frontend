@@ -8,31 +8,46 @@ import {
   Loading,
   RestAreaDetail,
 } from '../'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Place, Route, RouteHistory } from '@/types'
-import { useGetRoutes, useGetRestSpots } from '@/apis/hooks'
-import useGetRoutesBySearchId from '@/apis/hooks/useGetRoutesBySearchId.ts'
+import { useGetRestSpots, useGetSleepSpots } from '@/apis/hooks'
+import {
+  errorMessageOf,
+  fetchRoutes,
+  fetchRoutesBySearchId,
+} from '@/apis/routes'
+import { mergeStops } from '@/lib/route'
 import Notice from '../Notice/Notice'
+
+const HISTORY_LIMIT = 5
+
+const readHistory = <T,>(key: string): T[] => {
+  try {
+    return JSON.parse(localStorage.getItem(key) || '[]')
+  } catch {
+    return []
+  }
+}
 
 const Main = () => {
   const [startPlace, setStartPlace] = useState<Place | null>(null)
   const [goalPlace, setGoalPlace] = useState<Place | null>(null)
   const [routeList, setRouteList] = useState<Route[]>()
   const [selectedRoute, setSelectedRoute] = useState<Route>()
-  const [selectedRouteHistory, setSelectedRouteHistory] = useState<
-    RouteHistory | undefined
-  >()
   const [clickedRouteIndex, setClickedRouteIndex] = useState<number>(0)
   const [clickedMorePath, setClickedMorePath] = useState<boolean>(false)
   const [hasStartAndGoal, setHasStartAndGoal] = useState<boolean>(true)
   const [restSpotModalOpen, setRestSpotModalOpen] = useState<boolean>(false)
   const [showRouteList, setShowRouteList] = useState<boolean>(false)
-  const [hoveredRestSpot, setHoveredRestSpot] = useState<string>('')
-  const [clickedRestSpot, setClickedRestSpot] = useState<string>('')
+  // 휴게소 선택은 이름이 아니라 id 로 구분한다 (같은 이름의 상·하행 휴게소가 있다)
+  const [hoveredRestSpot, setHoveredRestSpot] = useState<number | null>(null)
+  const [clickedRestSpot, setClickedRestSpot] = useState<number | null>(null)
   const [routeHistory, setRouteHistory] = useState<RouteHistory[]>([])
   const [placeHistory, setPlaceHistory] = useState<Place[]>([])
   const [clickedPlaceHistory, setClickedPlaceHistory] = useState<boolean>(false)
-  const [selectedRestArea, setSelectedRestArea] = useState<any | null>(null)
+  const [selectedRestArea, setSelectedRestArea] = useState<number | null>(null)
+  const [isSearching, setIsSearching] = useState<boolean>(false)
+  const [searchError, setSearchError] = useState<string>('')
   const [mapRef, setMapRef] = useState<React.RefObject<naver.maps.Map> | null>(
     null,
   )
@@ -55,9 +70,12 @@ const Main = () => {
   }
 
   // 지도 준비 완료 시 mapRef 저장
-  const handleMapReady = (mapRef: React.RefObject<naver.maps.Map>) => {
-    setMapRef(mapRef)
-  }
+  const handleMapReady = useCallback(
+    (mapRef: React.RefObject<naver.maps.Map>) => {
+      setMapRef(mapRef)
+    },
+    [],
+  )
 
   const {
     data: restSpotList,
@@ -66,66 +84,98 @@ const Main = () => {
   } = useGetRestSpots({
     routeId: selectedRoute?.routeId,
   })
-
-  const { refetch: routesRefetch, isLoading: isGetRoutesLoading } =
-    useGetRoutes({
-      start: [startPlace?.lng, startPlace?.lat].join(','),
-      goal: [goalPlace?.lng, goalPlace?.lat].join(','),
-      startName: startPlace?.name,
-      goalName: goalPlace?.name,
-      page: '1',
-    })
-  const { refetch: routesBySearchIdRefetch } = useGetRoutesBySearchId({
-    searchId: selectedRouteHistory?.searchId,
+  const { data: sleepSpotList } = useGetSleepSpots({
+    routeId: selectedRoute?.routeId,
   })
 
-  const handleClickSearchRoutes = async () => {
+  const routeVisible = !!(routeList && showRouteList)
+  const stopList = useMemo(
+    () => mergeStops(restSpotList, sleepSpotList),
+    [restSpotList, sleepSpotList],
+  )
+
+  const showRoutes = (routes: Route[]) => {
+    setShowRouteList(true)
+    setClickedMorePath(false)
+    setRouteList(routes)
+    setSelectedRoute(routes[0])
+    setClickedRestSpot(null)
+  }
+
+  const saveRouteHistory = (history: RouteHistory[]) => {
+    localStorage.setItem('route', JSON.stringify(history))
+    setRouteHistory(history)
+  }
+
+  const addRouteHistory = (routeHistoryItem: RouteHistory) => {
+    // 같은 출발·도착지 기록은 최신 것 하나만 남긴다
+    const history = readHistory<RouteHistory>('route').filter(
+      item => item.name !== routeHistoryItem.name,
+    )
+
+    saveRouteHistory([...history, routeHistoryItem].slice(-HISTORY_LIMIT))
+  }
+
+  const searchRoutes = async (start: Place, goal: Place) => {
+    setIsSearching(true)
+    setSearchError('')
+    try {
+      const routes = await fetchRoutes(start, goal)
+
+      if (routes.length === 0) {
+        setSearchError('경로를 찾지 못했습니다.')
+
+        return
+      }
+      showRoutes(routes)
+      addRouteHistory({
+        name: start.name + ' -> ' + goal.name,
+        searchId: routes[0].searchId,
+        startPlace: start,
+        goalPlace: goal,
+      })
+    } catch (error) {
+      setSearchError(
+        errorMessageOf(
+          error,
+          '경로를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+        ),
+      )
+    } finally {
+      setIsSearching(false)
+    }
+  }
+
+  const handleClickSearchRoutes = () => {
     if (startPlace && goalPlace) {
-      const routes = await routesRefetch()
-
-      setShowRouteList(true)
-      setClickedMorePath(false)
-      setRouteList(routes.data)
-      routes.data && setSelectedRoute(routes.data[0])
-
-      const name = startPlace?.name + ' -> ' + goalPlace?.name
-      const searchId = routes.data ? routes.data[0].searchId : 0
-      addRouteHistory({ name, searchId, startPlace, goalPlace })
       setHasStartAndGoal(true)
       setClickedPlaceHistory(false)
-      setClickedRestSpot('')
+      searchRoutes(startPlace, goalPlace)
     } else {
       setHasStartAndGoal(false)
     }
   }
 
-  const handleClickRecentSearch = async () => {
-    if (selectedRouteHistory != null && selectedRouteHistory.searchId > 0) {
-      const routes = await routesBySearchIdRefetch()
-
-      setShowRouteList(true)
-      setClickedMorePath(false)
-      setRouteList(routes.data)
-      routes.data && setSelectedRoute(routes.data[0])
-      setStartPlace(selectedRouteHistory.startPlace)
-      setGoalPlace(selectedRouteHistory.goalPlace)
+  // 최근 검색한 경로를 다시 연다
+  const handleSelectRouteHistory = async (history: RouteHistory) => {
+    setStartPlace(history.startPlace)
+    setGoalPlace(history.goalPlace)
+    setHasStartAndGoal(true)
+    setClickedPlaceHistory(false)
+    setIsSearching(true)
+    setSearchError('')
+    try {
+      showRoutes(await fetchRoutesBySearchId(history.searchId))
+      setIsSearching(false)
+    } catch {
+      // 서버에서 보관 기한이 지나 지워진 경로다. 같은 출발·도착지로 새로 검색한다
+      await searchRoutes(history.startPlace, history.goalPlace)
     }
   }
 
-  const addRouteHistory = (routeHistoryItem: RouteHistory) => {
-    const history: RouteHistory[] = JSON.parse(
-      localStorage.getItem('route') || '[]',
-    )
-    if (history.length >= 5) history.shift()
-
-    history.push(routeHistoryItem)
-    localStorage.setItem('route', JSON.stringify(history))
-    setRouteHistory(history)
-  }
-
   const addPlaceHistory = (place: Place) => {
-    const history: Place[] = JSON.parse(localStorage.getItem('place') || '[]')
-    if (history.length >= 5) history.shift()
+    const history = readHistory<Place>('place')
+    if (history.length >= HISTORY_LIMIT) history.shift()
 
     history.push(place)
     localStorage.setItem('place', JSON.stringify(history))
@@ -141,14 +191,9 @@ const Main = () => {
   }
 
   useEffect(() => {
-    setPlaceHistory(JSON.parse(localStorage.getItem('place') || '[]'))
-    setRouteHistory(JSON.parse(localStorage.getItem('route') || '[]'))
+    setPlaceHistory(readHistory<Place>('place'))
+    setRouteHistory(readHistory<RouteHistory>('route'))
   }, [])
-
-  // 최근 검색한 경로 클릭 이벤트 처리
-  useEffect(() => {
-    handleClickRecentSearch()
-  }, [selectedRouteHistory])
 
   // 최근 검색한 장소 클릭 이벤트 처리
   useEffect(() => {
@@ -190,9 +235,17 @@ const Main = () => {
             addPlaceHistory={addPlaceHistory}
             moveToLocation={moveToLocation}
           />
+          {searchError && (
+            <p
+              className="text-crimson px-6 pb-2 text-[0.8em] font-semibold"
+              role="alert"
+            >
+              {searchError}
+            </p>
+          )}
           {/* 공지사항은 PathInfo가 아닐 때만 노출 */}
-          {!(routeList && showRouteList) && <Notice />}
-          {isGetRoutesLoading ? (
+          {!routeVisible && <Notice />}
+          {isSearching ? (
             <Loading />
           ) : (
             <>
@@ -220,8 +273,7 @@ const Main = () => {
                   routeHistory={routeHistory}
                   placeHistory={placeHistory}
                   clearHistory={clearHistory}
-                  setSelectedRouteHistory={setSelectedRouteHistory}
-                  handleClickRecentSearch={handleClickRecentSearch}
+                  onSelectRouteHistory={handleSelectRouteHistory}
                   setClickedPlaceHistory={setClickedPlaceHistory}
                 />
               )}
@@ -237,9 +289,9 @@ const Main = () => {
           routeList={routeList}
           selectedRoute={selectedRoute}
           setSelectedRoute={setSelectedRoute}
-          restSpotList={routeList && showRouteList ? restSpotList : undefined}
-          restSpotModalOpen={restSpotModalOpen}
-          setHoveredRestSpot={setHoveredRestSpot}
+          restSpotList={routeVisible ? restSpotList : undefined}
+          sleepSpotList={routeVisible ? sleepSpotList : undefined}
+          leftInsetPx={restSpotModalOpen ? navWidthPx * 0.95 : 0}
           setClickedRestSpot={setClickedRestSpot}
           clickedRestSpot={clickedRestSpot}
           onMapReady={handleMapReady}
@@ -263,6 +315,7 @@ const Main = () => {
               setClickedRestSpot={setClickedRestSpot}
               clickedRouteIndex={clickedRouteIndex}
               restSpotList={restSpotList}
+              stopList={stopList}
               isLoading={restSpotsLoading}
               isFetching={restSpotsFetching}
               setSelectedRestArea={setSelectedRestArea}

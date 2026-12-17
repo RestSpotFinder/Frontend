@@ -9,8 +9,7 @@ interface RecentSearchProps {
   routeHistory: RouteHistory[]
   placeHistory: Place[]
   clearHistory: (type: string) => void
-  setSelectedRouteHistory: Dispatch<SetStateAction<RouteHistory | undefined>>
-  handleClickRecentSearch: () => void
+  onSelectRouteHistory: (routeHistory: RouteHistory) => void
   setClickedPlaceHistory: Dispatch<SetStateAction<boolean>>
 }
 
@@ -22,8 +21,7 @@ const RecentSearch = ({
   clearHistory,
   routeHistory,
   placeHistory,
-  setSelectedRouteHistory,
-  handleClickRecentSearch,
+  onSelectRouteHistory,
   setClickedPlaceHistory,
 }: RecentSearchProps) => {
   return (
@@ -81,10 +79,7 @@ const RecentSearch = ({
               <p
                 key={routeHistory.searchId}
                 className="text-shadow hover:text-shadow-blue mx-[0.6em] my-4 flex cursor-pointer items-center text-[1.1em] font-medium leading-[1.1em] tracking-[-0.05em] hover:text-blue-500"
-                onClick={() => {
-                  setSelectedRouteHistory(routeHistory)
-                  handleClickRecentSearch()
-                }}
+                onClick={() => onSelectRouteHistory(routeHistory)}
               >
                 <i className="fas fa-car mr-2 text-[1em] font-semibold text-[#333]/50" />
                 {routeHistory.name}

@@ -1,4 +1,5 @@
 import { Dispatch, SetStateAction } from 'react'
+import { formatMinutes } from '@/lib/route'
 
 interface RestAreaInfoContentProps {
   type: string
@@ -11,10 +12,12 @@ interface RestAreaInfoContentProps {
   routeName: string
   naverMapUrl: string
   nextRestAreaDistance: number
-  hoveredRestSpot: string
-  setHoveredRestSpot: Dispatch<SetStateAction<string>>
-  clickedRestSpot: string
-  setClickedRestSpot: Dispatch<SetStateAction<string>>
+  distanceFromStart?: number
+  minutesFromStart?: number | null
+  hoveredRestSpot: number | null
+  setHoveredRestSpot: Dispatch<SetStateAction<number | null>>
+  clickedRestSpot: number | null
+  setClickedRestSpot: Dispatch<SetStateAction<number | null>>
   restAreaId: number
   onDoubleClick?: () => void
 }
@@ -28,13 +31,29 @@ const RestAreaInfoContent = ({
   name,
   routeName,
   nextRestAreaDistance,
+  distanceFromStart,
+  minutesFromStart,
   hoveredRestSpot,
+  setHoveredRestSpot,
   clickedRestSpot,
   setClickedRestSpot,
+  restAreaId,
   onDoubleClick,
 }: RestAreaInfoContentProps) => {
+  // 구버전 서버는 출발지 기준 거리를 주지 않는다. 그때는 다음 휴게소까지의 거리만 보여준다
+  const distanceText =
+    distanceFromStart == null
+      ? `다음 휴게소 간 거리: ${nextRestAreaDistance} km`
+      : `출발 후 ${distanceFromStart}km` +
+        (minutesFromStart == null
+          ? ''
+          : ` · ${formatMinutes(minutesFromStart)}`) +
+        (nextRestAreaDistance > 0
+          ? ` · 다음 휴게소 ${nextRestAreaDistance}km`
+          : '')
+
   const trackClickRestSpotArea = () => {
-    setClickedRestSpot(name)
+    setClickedRestSpot(restAreaId)
     gtag('event', 'rest_spot_area_clicked', {
       method: 'single_click',
       rest_area_name: name,
@@ -47,11 +66,14 @@ const RestAreaInfoContent = ({
     <div
       className={
         'flex cursor-pointer items-center gap-3 px-4 py-3 transition ' +
-        (clickedRestSpot === name
+        (clickedRestSpot === restAreaId
           ? 'bg-pink-100/50'
-          : '' +
-            (hoveredRestSpot === name ? 'bg-black/2' : 'hover:bg-black/5 '))
+          : hoveredRestSpot === restAreaId
+            ? 'bg-black/5'
+            : 'hover:bg-black/5')
       }
+      onMouseEnter={() => setHoveredRestSpot(restAreaId)}
+      onMouseLeave={() => setHoveredRestSpot(null)}
       onClick={trackClickRestSpotArea}
       onDoubleClick={onDoubleClick}
     >
@@ -70,7 +92,7 @@ const RestAreaInfoContent = ({
           <span className="">
             {name} - {routeName}
           </span>
-          <span className="text-[0.85rem] text-[#666]">{`다음 휴게소 간 거리: ${nextRestAreaDistance} km`}</span>
+          <span className="text-[0.85rem] text-[#666]">{distanceText}</span>
         </div>
         <aside className="ml-2 flex">
           {gasStation && (

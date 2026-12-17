@@ -15,7 +15,7 @@ interface PathInfoProps {
   clickedMorePath: boolean
   setClickedMorePath: Dispatch<SetStateAction<boolean>>
   setRestSpotModalOpen: Dispatch<SetStateAction<boolean>>
-  setClickedRestSpot: Dispatch<SetStateAction<string>>
+  setClickedRestSpot: Dispatch<SetStateAction<number | null>>
 }
 
 const PathInfo = ({
@@ -57,8 +57,6 @@ const PathInfo = ({
     })
   }
 
-  console.log(``)
-
   return (
     <div className="box-border flex h-full flex-col overflow-y-auto">
       <p className="border-b border-t border-black/10 px-4 py-3 text-[0.775rem] font-semibold tracking-[-0.1em] text-black/80">
@@ -75,7 +73,7 @@ const PathInfo = ({
               onClick={() => {
                 handleClick(route, index + 1)
                 setRestSpotModalOpen(true)
-                setClickedRestSpot('')
+                setClickedRestSpot(null)
                 trackRouteSelection(index + 1)
               }}
             >
