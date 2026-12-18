@@ -144,12 +144,28 @@ const Main = () => {
       }
       if (id !== requestRef.current) return
       if (Date.now() - startedAt >= TIMEOUT_MS) {
+        track({
+          name: 'directions_result',
+          params: {
+            result: 'server',
+            route_count: 0,
+            elapsed_ms: Date.now() - startedAt,
+          },
+        })
         setSearch({ startedAt: null, error: 'server' })
 
         return
       }
       if (result.length === 0) throw new NoRouteError()
 
+      track({
+        name: 'directions_result',
+        params: {
+          result: 'ok',
+          route_count: toRouteCards(result).length,
+          elapsed_ms: Date.now() - startedAt,
+        },
+      })
       setRoutes(result)
       // 처음에는 맨 앞 카드(추천)를 고른다
       setRouteId(toRouteCards(result)[0].route.routeId)
@@ -163,11 +179,23 @@ const Main = () => {
       })
     } catch (e) {
       if (id !== requestRef.current) return
+      track({
+        name: 'directions_result',
+        params: {
+          result: errorKindOf(e),
+          route_count: 0,
+          elapsed_ms: Date.now() - startedAt,
+        },
+      })
       setSearch({ startedAt: null, error: errorKindOf(e) })
     }
   }
 
   const handleSelectPlace = (type: 'start' | 'goal', place: Place) => {
+    track({
+      name: 'place_selected',
+      params: { target: type, source: 'search' },
+    })
     recent.addPlace(place)
     if (type === 'start') setStart(place)
     else setGoal(place)
@@ -184,6 +212,7 @@ const Main = () => {
   }
 
   const handleSwap = () => {
+    track({ name: 'places_swapped' })
     setStart(goal)
     setGoal(start)
     if (start && goal) runSearch(goal, start)
@@ -192,6 +221,7 @@ const Main = () => {
 
   const handlePickRecent = (item: RecentItem) => {
     if (item.type === 'route') {
+      track({ name: 'recent_route_selected' })
       const { startPlace, goalPlace, searchId } = item.route
       setStart(startPlace)
       setGoal(goalPlace)
@@ -200,9 +230,17 @@ const Main = () => {
       return
     }
     if (!start || (start && goal)) {
+      track({
+        name: 'place_selected',
+        params: { target: 'start', source: 'recent' },
+      })
       setStart(item.place)
       if (goal && !start) runSearch(item.place, goal)
     } else {
+      track({
+        name: 'place_selected',
+        params: { target: 'goal', source: 'recent' },
+      })
       setGoal(item.place)
       runSearch(start, item.place)
     }
@@ -233,12 +271,42 @@ const Main = () => {
   }
 
   const handleSelectFromMap = (key: string) => {
+    const row = timeline.find(item => item.key === key)
+    if (row?.kind === 'rest') {
+      track({
+        name: 'rest_spot_area_clicked',
+        params: { rest_area_name: row.spot.name, from: 'map' },
+      })
+    }
     setSelectedKey(key)
     setScrollSignal(n => n + 1)
   }
 
-  const toggleFilter = (key: keyof StopFilters) =>
+  const toggleFilter = (key: keyof StopFilters) => {
+    track({
+      name: 'filter_toggled',
+      params: { filter: key, on: !filters[key] },
+    })
     setFilters(value => ({ ...value, [key]: !value[key] }))
+  }
+
+  const resetFilters = () => {
+    track({ name: 'filters_cleared' })
+    setFilters(DEFAULT_FILTERS)
+  }
+
+  const retrySearch = () => {
+    if (!start || !goal) return
+    track({ name: 'retry_clicked', params: { where: 'routes' } })
+    runSearch(start, goal)
+  }
+
+  const removeRecent = (item: RecentItem) => {
+    if (item.type === 'route') {
+      track({ name: 'recent_route_removed', params: { all: false } })
+    }
+    recent.remove(item)
+  }
 
   const activeFilterNames = (['gas', 'ev', 'pharmacy'] as const)
     .filter(key => filters[key])
@@ -277,10 +345,7 @@ const Main = () => {
         {error && (
           <>
             <div className="bg-bg-weak h-2 shrink-0" />
-            <ErrorState
-              kind={error}
-              onRetry={() => start && goal && runSearch(start, goal)}
-            />
+            <ErrorState kind={error} onRetry={retrySearch} />
           </>
         )}
 
@@ -288,7 +353,7 @@ const Main = () => {
           <RecentList
             items={recent.items}
             onPick={handlePickRecent}
-            onRemove={recent.remove}
+            onRemove={removeRecent}
           />
         )}
 
@@ -323,7 +388,7 @@ const Main = () => {
               ) : noRestLeft ? (
                 <EmptyFilter
                   label={`${activeFilterNames} 있는`}
-                  onReset={() => setFilters(DEFAULT_FILTERS)}
+                  onReset={resetFilters}
                 />
               ) : (
                 <StopTimeline

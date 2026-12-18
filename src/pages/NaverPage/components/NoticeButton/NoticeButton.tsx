@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import useGetAnnounces from '@/apis/hooks/useGetAnnounces'
 import Icon from '@/components/Icon/Icon'
+import { track } from '@/lib/analytics'
 
 const SEEN_KEY = 'noticeSeenId'
 
@@ -24,6 +25,7 @@ const NoticeButton = () => {
   const unread = latestId > seenId
 
   const toggle = () => {
+    if (!open) track({ name: 'notices_opened', params: { has_unread: unread } })
     setOpen(value => !value)
     if (unread) {
       localStorage.setItem(SEEN_KEY, String(latestId))
