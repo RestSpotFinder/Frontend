@@ -75,6 +75,17 @@ describe('scrubBreadcrumb', () => {
   })
 })
 
+describe('scrubBreadcrumb ui.click', () => {
+  it('클릭한 요소의 aria-label 등 속성 값(장소명)을 지운다', () => {
+    const crumb = scrubBreadcrumb({
+      category: 'ui.click',
+      message:
+        'div.list > button[aria-label="우리집 → 회사 지우기"][title="회사"]',
+    })
+    expect(crumb.message).toBe('div.list > button[aria-label][title]')
+  })
+})
+
 describe('scrubEvent', () => {
   it('요청 URL·쿼리와 예외 메시지 속 URL 쿼리를 지운다', () => {
     const event = scrubEvent({

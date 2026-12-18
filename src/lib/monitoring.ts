@@ -28,6 +28,16 @@ const stripQuery = (value: unknown) =>
 
 /** 요청·화면 이동 기록(breadcrumb)의 주소에서 쿼리를 지운다 */
 export const scrubBreadcrumb = (breadcrumb: Breadcrumb): Breadcrumb => {
+  // 클릭 기록(ui.click 등)에는 요소의 aria-label·title 이 그대로 들어간다. 최근 경로 버튼에는 장소명이 있다
+  if (breadcrumb.category?.startsWith('ui.') && breadcrumb.message) {
+    breadcrumb = {
+      ...breadcrumb,
+      message: breadcrumb.message.replace(
+        /\[(aria-label|title|alt|name)="[^"]*"\]/g,
+        '[$1]',
+      ),
+    }
+  }
   if (!breadcrumb.data) return breadcrumb
   const data = { ...breadcrumb.data }
   for (const key of ['url', 'from', 'to']) {

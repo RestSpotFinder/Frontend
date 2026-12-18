@@ -3,11 +3,9 @@ import {
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query'
-import * as Sentry from '@sentry/react'
 import { NavermapsProvider } from 'react-naver-maps'
 import { RouterProvider } from 'react-router-dom'
 import { NAVER_MAP_KEY_ID } from './lib/naverMap'
-import ErrorFallback from './components/ErrorFallback'
 import { reportError } from './lib/monitoring'
 import { router } from './routes'
 
@@ -23,9 +21,11 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <NavermapsProvider ncpKeyId={NAVER_MAP_KEY_ID}>
         <div className="h-dvh">
-          <Sentry.ErrorBoundary fallback={<ErrorFallback />}>
-            <RouterProvider router={router} />
-          </Sentry.ErrorBoundary>
+          <RouterProvider
+            router={router}
+            // 화면 오류는 라우터의 errorElement 가 보여 주고, 여기서 Sentry 로 남긴다
+            onError={error => reportError(error, 'render')}
+          />
         </div>
       </NavermapsProvider>
     </QueryClientProvider>
