@@ -23,6 +23,18 @@ jobs:
 
     - name: Build project
       run: npm run build
+      env:
+        # GA4 측정 ID 는 비워 두면 코드의 기본값(G-PE3DGFT69X)을 쓴다
+        VITE_GA_ID: ${{ secrets.GA_MEASUREMENT_ID }}
+        VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        VITE_RELEASE: ${{ github.sha }}
+        # 있으면 소스맵을 Sentry 에 올리고 dist 에서 지운다
+        SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+        SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+
+    - name: Check no source maps are deployed
+      run: test -z "$(find dist -name '*.map')"
 
     - name: Deploy to EC2
       env:
