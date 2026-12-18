@@ -21,6 +21,7 @@ import {
   summaryOf,
   toRouteCards,
 } from '@/lib/routeView'
+import { track } from '@/lib/analytics'
 import { useLoadingPhase, usePresence, useRecent } from '@/hooks'
 import SearchBox from '../SearchBox/SearchBox'
 import NoticeButton from '../NoticeButton/NoticeButton'
@@ -41,12 +42,6 @@ const FILTER_NAMES: Record<keyof StopFilters, string> = {
   ev: '전기차 충전',
   pharmacy: '약국',
   sleep: '졸음쉼터',
-}
-
-const track = (event: string, params: Record<string, unknown> = {}) => {
-  if (typeof gtag === 'function') {
-    gtag('event', event, { ...params, page_location: window.location.href })
-  }
 }
 
 interface SearchState {
@@ -135,7 +130,7 @@ const Main = () => {
     const startedAt = Date.now()
     setSearch({ startedAt, error: null })
     setSelectedKey(null)
-    track('get_directions')
+    track({ name: 'get_directions' })
 
     try {
       let result: Route[]
@@ -216,7 +211,13 @@ const Main = () => {
   const handleSelectRoute = (id: number) => {
     setRouteId(id)
     setSelectedKey(null)
-    track('route_selected')
+    track({
+      name: 'route_selected',
+      params: {
+        route_index: cards.findIndex(card => card.route.routeId === id),
+        route_count: cards.length,
+      },
+    })
   }
 
   const handleSelectRow = (
@@ -224,7 +225,10 @@ const Main = () => {
   ) => {
     setSelectedKey(row.key)
     if (row.kind === 'rest') {
-      track('rest_spot_area_clicked', { rest_area_name: row.spot.name })
+      track({
+        name: 'rest_spot_area_clicked',
+        params: { rest_area_name: row.spot.name, from: 'list' },
+      })
     }
   }
 
