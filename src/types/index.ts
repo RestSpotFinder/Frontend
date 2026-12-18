@@ -1,4 +1,3 @@
-// eslint-disable-next-line import/export
 export interface Place {
   name?: string
   lat: string
@@ -7,8 +6,14 @@ export interface Place {
   address?: string
 }
 
+export interface LatLng {
+  lat: number
+  lng: number
+}
+
 export interface Route {
-  coordinates: Place[]
+  /** 경로 좌표. 서버 응답(polyline 또는 coordinates)을 숫자 좌표로 풀어 둔 값 */
+  path: LatLng[]
   createdDate: string
   distance: string
   duration: string
@@ -22,7 +27,7 @@ export interface Route {
 
 export type PathInfoType = Omit<
   Route,
-  'coordinates' | 'createdDate' | 'searchId' | 'routeOption'
+  'path' | 'createdDate' | 'searchId' | 'routeOption'
 >
 
 export type RestAreaInfoType = {
@@ -63,7 +68,28 @@ export interface RestSpot {
   phoneNumber: string
   naverMapUrl: string
   nextRestAreaDistance: number
+  /** 출발지부터의 거리(km). 구버전 서버 응답에는 없다 */
+  distanceFromStart?: number
+  /** 출발지부터 예상 소요 시간(분) */
+  minutesFromStart?: number | null
 }
+
+export interface SleepSpot {
+  sleepAreaId: number
+  name: string
+  routeName: string
+  routeDirection: string
+  latitude: number
+  longitude: number
+  parkingSpaceCount: number
+  hasRestroom: boolean
+  distanceFromStart?: number
+  minutesFromStart?: number | null
+}
+
+/** 경로 위의 쉴 곳: 휴게소 또는 졸음쉼터 */
+export type RouteStop =
+  { kind: 'rest'; spot: RestSpot } | { kind: 'sleep'; spot: SleepSpot }
 
 export interface DetailRestSpot {
   mainPngUrl: string

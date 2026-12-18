@@ -1,9 +1,9 @@
 declare global {
   interface Window {
-    gtag: (...args: any[]) => void
+    gtag: (...args: unknown[]) => void
   }
 
-  function gtag(...args: any[]): void
+  function gtag(...args: unknown[]): void
 }
 
 export {}

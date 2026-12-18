@@ -1,286 +1,395 @@
+import { Suspense, useMemo, useRef, useState } from 'react'
+import cx from 'clsx'
 import { NaverMap } from '@/components'
+import Icon from '@/components/Icon/Icon'
+import { Place, Route } from '@/types'
+import { useGetRestSpots, useGetSleepSpots } from '@/apis/hooks'
+import { fetchRoutes, fetchRoutesBySearchId } from '@/apis/routes'
+import { mergeStops } from '@/lib/route'
 import {
-  InputSubmit,
-  Title,
-  PathInfo,
-  RecentSearch,
-  RestAreaInfo,
-  Loading,
-  RestAreaDetail,
-} from '../'
-import { useState, useEffect, useMemo } from 'react'
-import { Place, Route, RouteHistory } from '@/types'
-import { useGetRoutes, useGetRestSpots } from '@/apis/hooks'
-import useGetRoutesBySearchId from '@/apis/hooks/useGetRoutesBySearchId.ts'
-import Notice from '../Notice/Notice'
+  DEFAULT_FILTERS,
+  ErrorKind,
+  NoRouteError,
+  RecentItem,
+  StopFilters,
+  TIMEOUT_MS,
+  TimelineRow,
+  applyFilters,
+  buildTimeline,
+  errorKindOf,
+  hasFacilityFilter,
+  summaryOf,
+  toRouteCards,
+} from '@/lib/routeView'
+import { useLoadingPhase, usePresence, useRecent } from '@/hooks'
+import SearchBox from '../SearchBox/SearchBox'
+import NoticeButton from '../NoticeButton/NoticeButton'
+import RecentList from '../RecentList/RecentList'
+import RouteCards from '../RouteResult/RouteCards'
+import FilterChips from '../RouteResult/FilterChips'
+import StopTimeline from '../RouteResult/StopTimeline'
+import {
+  EmptyFilter,
+  ErrorState,
+  RouteSkeleton,
+  RowsSkeleton,
+} from '../RouteResult/PanelStates'
+import RestAreaCard from '../RestAreaCard/RestAreaCard'
 
+const FILTER_NAMES: Record<keyof StopFilters, string> = {
+  gas: '주유소',
+  ev: '전기차 충전',
+  pharmacy: '약국',
+  sleep: '졸음쉼터',
+}
+
+const track = (event: string, params: Record<string, unknown> = {}) => {
+  if (typeof gtag === 'function') {
+    gtag('event', event, { ...params, page_location: window.location.href })
+  }
+}
+
+interface SearchState {
+  startedAt: number | null
+  error: ErrorKind | null
+}
+
+type Hover = { key: string; from: 'list' | 'map' } | null
+
+/** 웹 화면: 왼쪽 패널(검색 · 경로 · 휴게소 목록)과 오른쪽 지도(상세 카드) */
 const Main = () => {
-  const [startPlace, setStartPlace] = useState<Place | null>(null)
-  const [goalPlace, setGoalPlace] = useState<Place | null>(null)
-  const [routeList, setRouteList] = useState<Route[]>()
-  const [selectedRoute, setSelectedRoute] = useState<Route>()
-  const [selectedRouteHistory, setSelectedRouteHistory] = useState<
-    RouteHistory | undefined
-  >()
-  const [clickedRouteIndex, setClickedRouteIndex] = useState<number>(0)
-  const [clickedMorePath, setClickedMorePath] = useState<boolean>(false)
-  const [hasStartAndGoal, setHasStartAndGoal] = useState<boolean>(true)
-  const [restSpotModalOpen, setRestSpotModalOpen] = useState<boolean>(false)
-  const [showRouteList, setShowRouteList] = useState<boolean>(false)
-  const [hoveredRestSpot, setHoveredRestSpot] = useState<string>('')
-  const [clickedRestSpot, setClickedRestSpot] = useState<string>('')
-  const [routeHistory, setRouteHistory] = useState<RouteHistory[]>([])
-  const [placeHistory, setPlaceHistory] = useState<Place[]>([])
-  const [clickedPlaceHistory, setClickedPlaceHistory] = useState<boolean>(false)
-  const [selectedRestArea, setSelectedRestArea] = useState<any | null>(null)
-  const [mapRef, setMapRef] = useState<React.RefObject<naver.maps.Map> | null>(
-    null,
-  )
+  const [start, setStart] = useState<Place | null>(null)
+  const [goal, setGoal] = useState<Place | null>(null)
+  const [routes, setRoutes] = useState<Route[]>()
+  const [routeId, setRouteId] = useState<number>()
+  const [search, setSearch] = useState<SearchState>({
+    startedAt: null,
+    error: null,
+  })
+  const [filters, setFilters] = useState<StopFilters>(DEFAULT_FILTERS)
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [hover, setHover] = useState<Hover>(null)
+  const [scrollSignal, setScrollSignal] = useState(0)
+  const [fitSignal, setFitSignal] = useState(0)
+  const [listScrolled, setListScrolled] = useState(false)
+  const requestRef = useRef(0)
+  const recent = useRecent()
 
-  // navWidthPx 계산 (px 단위)
-  const navWidthPx = useMemo(() => {
-    if (typeof window === 'undefined') return 0
-    const fontSize =
-      parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  const phase = useLoadingPhase(search.startedAt)
+  const timedOut = phase === 'timeout'
+  const loading = search.startedAt != null && !timedOut
+  const error: ErrorKind | null = timedOut ? 'server' : search.error
 
-    return 25.5 * fontSize
-  }, [])
-
-  // 지도 이동 함수
-  const moveToLocation = (lat: number, lng: number, zoom: number = 16) => {
-    if (mapRef?.current) {
-      mapRef.current.setCenter(new naver.maps.LatLng(lat, lng))
-      mapRef.current.setZoom(zoom)
-    }
-  }
-
-  // 지도 준비 완료 시 mapRef 저장
-  const handleMapReady = (mapRef: React.RefObject<naver.maps.Map>) => {
-    setMapRef(mapRef)
-  }
-
-  const {
-    data: restSpotList,
-    isLoading: restSpotsLoading,
-    isFetching: restSpotsFetching,
-  } = useGetRestSpots({
+  const selectedRoute = routes?.find(route => route.routeId === routeId)
+  const { data: restSpots, isLoading: restLoading } = useGetRestSpots({
+    routeId: selectedRoute?.routeId,
+  })
+  const { data: sleepSpots } = useGetSleepSpots({
     routeId: selectedRoute?.routeId,
   })
 
-  const { refetch: routesRefetch, isLoading: isGetRoutesLoading } =
-    useGetRoutes({
-      start: [startPlace?.lng, startPlace?.lat].join(','),
-      goal: [goalPlace?.lng, goalPlace?.lat].join(','),
-      startName: startPlace?.name,
-      goalName: goalPlace?.name,
-      page: '1',
-    })
-  const { refetch: routesBySearchIdRefetch } = useGetRoutesBySearchId({
-    searchId: selectedRouteHistory?.searchId,
-  })
+  const cards = useMemo(() => toRouteCards(routes ?? []), [routes])
+  // 지도에도 카드로 합친 경로만 그린다 (같은 길을 겹쳐 그리지 않는다)
+  const cardRoutes = useMemo(() => cards.map(card => card.route), [cards])
+  const stops = useMemo(
+    () => applyFilters(mergeStops(restSpots, sleepSpots), filters),
+    [restSpots, sleepSpots, filters],
+  )
+  const timeline = useMemo(
+    () =>
+      selectedRoute ? buildTimeline(stops, start, goal, selectedRoute) : [],
+    [stops, start, goal, selectedRoute],
+  )
+  const shownRest = stops.flatMap(stop =>
+    stop.kind === 'rest' ? [stop.spot] : [],
+  )
+  const shownSleep = stops.flatMap(stop =>
+    stop.kind === 'sleep' ? [stop.spot] : [],
+  )
+  // 필터로 빠진 휴게소는 고른 상태도 푼다
+  const activeKey =
+    selectedKey && timeline.some(row => row.key === selectedKey)
+      ? selectedKey
+      : null
+  const selectedRest = activeKey?.startsWith('rest-')
+    ? shownRest.find(spot => `rest-${spot.restAreaId}` === activeKey)
+    : undefined
+  // 닫을 때도 카드가 들어온 길로 빠지도록 잠시 남겨 둔다
+  const card = usePresence(selectedRest)
+  const noRestLeft =
+    hasFacilityFilter(filters) &&
+    !restLoading &&
+    !!restSpots?.length &&
+    shownRest.length === 0
 
-  const handleClickSearchRoutes = async () => {
-    if (startPlace && goalPlace) {
-      const routes = await routesRefetch()
+  const resetResult = () => {
+    requestRef.current += 1
+    setRoutes(undefined)
+    setRouteId(undefined)
+    setSelectedKey(null)
+    setSearch({ startedAt: null, error: null })
+  }
 
-      setShowRouteList(true)
-      setClickedMorePath(false)
-      setRouteList(routes.data)
-      routes.data && setSelectedRoute(routes.data[0])
+  const runSearch = async (from: Place, to: Place, searchId?: number) => {
+    const id = ++requestRef.current
+    const startedAt = Date.now()
+    setSearch({ startedAt, error: null })
+    setSelectedKey(null)
+    track('get_directions')
 
-      const name = startPlace?.name + ' -> ' + goalPlace?.name
-      const searchId = routes.data ? routes.data[0].searchId : 0
-      addRouteHistory({ name, searchId, startPlace, goalPlace })
-      setHasStartAndGoal(true)
-      setClickedPlaceHistory(false)
-      setClickedRestSpot('')
+    try {
+      let result: Route[]
+      if (searchId != null) {
+        // 서버 보관 기한이 지나 지워진 경로면 같은 출발·도착지로 새로 찾는다
+        result = await fetchRoutesBySearchId(searchId).catch(() =>
+          fetchRoutes(from, to),
+        )
+      } else {
+        result = await fetchRoutes(from, to)
+      }
+      if (id !== requestRef.current) return
+      if (Date.now() - startedAt >= TIMEOUT_MS) {
+        setSearch({ startedAt: null, error: 'server' })
+
+        return
+      }
+      if (result.length === 0) throw new NoRouteError()
+
+      setRoutes(result)
+      // 처음에는 맨 앞 카드(추천)를 고른다
+      setRouteId(toRouteCards(result)[0].route.routeId)
+      setFilters(DEFAULT_FILTERS)
+      setSearch({ startedAt: null, error: null })
+      recent.addRoute({
+        name: `${from.name} -> ${to.name}`,
+        searchId: result[0].searchId,
+        startPlace: from,
+        goalPlace: to,
+      })
+    } catch (e) {
+      if (id !== requestRef.current) return
+      setSearch({ startedAt: null, error: errorKindOf(e) })
+    }
+  }
+
+  const handleSelectPlace = (type: 'start' | 'goal', place: Place) => {
+    recent.addPlace(place)
+    if (type === 'start') setStart(place)
+    else setGoal(place)
+
+    const from = type === 'start' ? place : start
+    const to = type === 'goal' ? place : goal
+    if (from && to) runSearch(from, to)
+  }
+
+  const handleEdit = (type: 'start' | 'goal') => {
+    if (type === 'start') setStart(null)
+    else setGoal(null)
+    resetResult()
+  }
+
+  const handleSwap = () => {
+    setStart(goal)
+    setGoal(start)
+    if (start && goal) runSearch(goal, start)
+    else resetResult()
+  }
+
+  const handlePickRecent = (item: RecentItem) => {
+    if (item.type === 'route') {
+      const { startPlace, goalPlace, searchId } = item.route
+      setStart(startPlace)
+      setGoal(goalPlace)
+      runSearch(startPlace, goalPlace, searchId)
+
+      return
+    }
+    if (!start || (start && goal)) {
+      setStart(item.place)
+      if (goal && !start) runSearch(item.place, goal)
     } else {
-      setHasStartAndGoal(false)
+      setGoal(item.place)
+      runSearch(start, item.place)
     }
   }
 
-  const handleClickRecentSearch = async () => {
-    if (selectedRouteHistory != null && selectedRouteHistory.searchId > 0) {
-      const routes = await routesBySearchIdRefetch()
+  const handleSelectRoute = (id: number) => {
+    setRouteId(id)
+    setSelectedKey(null)
+    track('route_selected')
+  }
 
-      setShowRouteList(true)
-      setClickedMorePath(false)
-      setRouteList(routes.data)
-      routes.data && setSelectedRoute(routes.data[0])
-      setStartPlace(selectedRouteHistory.startPlace)
-      setGoalPlace(selectedRouteHistory.goalPlace)
+  const handleSelectRow = (
+    row: Extract<TimelineRow, { kind: 'rest' | 'sleep' }>,
+  ) => {
+    setSelectedKey(row.key)
+    if (row.kind === 'rest') {
+      track('rest_spot_area_clicked', { rest_area_name: row.spot.name })
     }
   }
 
-  const addRouteHistory = (routeHistoryItem: RouteHistory) => {
-    const history: RouteHistory[] = JSON.parse(
-      localStorage.getItem('route') || '[]',
-    )
-    if (history.length >= 5) history.shift()
-
-    history.push(routeHistoryItem)
-    localStorage.setItem('route', JSON.stringify(history))
-    setRouteHistory(history)
+  const handleSelectFromMap = (key: string) => {
+    setSelectedKey(key)
+    setScrollSignal(n => n + 1)
   }
 
-  const addPlaceHistory = (place: Place) => {
-    const history: Place[] = JSON.parse(localStorage.getItem('place') || '[]')
-    if (history.length >= 5) history.shift()
+  const toggleFilter = (key: keyof StopFilters) =>
+    setFilters(value => ({ ...value, [key]: !value[key] }))
 
-    history.push(place)
-    localStorage.setItem('place', JSON.stringify(history))
-    setPlaceHistory(history)
-  }
+  const activeFilterNames = (['gas', 'ev', 'pharmacy'] as const)
+    .filter(key => filters[key])
+    .map(key => FILTER_NAMES[key])
+    .join('·')
 
-  const clearHistory = (type: string) => {
-    if (type) {
-      localStorage.removeItem(type)
-      if (type === 'route') setRouteHistory([])
-      if (type === 'place') setPlaceHistory([])
-    }
-  }
-
-  useEffect(() => {
-    setPlaceHistory(JSON.parse(localStorage.getItem('place') || '[]'))
-    setRouteHistory(JSON.parse(localStorage.getItem('route') || '[]'))
-  }, [])
-
-  // 최근 검색한 경로 클릭 이벤트 처리
-  useEffect(() => {
-    handleClickRecentSearch()
-  }, [selectedRouteHistory])
-
-  // 최근 검색한 장소 클릭 이벤트 처리
-  useEffect(() => {
-    if (startPlace && goalPlace && clickedPlaceHistory) {
-      handleClickSearchRoutes()
-    }
-  }, [startPlace, goalPlace, clickedPlaceHistory])
-
-  // PathInfo가 보일 때 항상 첫 번째 경로가 클릭되게
-  useEffect(() => {
-    if (routeList && showRouteList && routeList.length > 0) {
-      setClickedRouteIndex(1)
-      setSelectedRoute(routeList[0])
-      setRestSpotModalOpen(true)
-    }
-  }, [routeList, showRouteList])
-
-  // selectedRoute가 바뀌면 상세패널 닫기
-  useEffect(() => {
-    setSelectedRestArea(null)
-  }, [selectedRoute])
+  const hasResult = !!routes && !loading && !error
 
   return (
-    <div className="box-border flex h-screen overflow-x-hidden">
-      <div className="z-10 flex w-[25.5em] min-w-[25.5em] flex-col transition-[width] duration-300">
-        <div className="box-border flex h-screen w-full flex-col overflow-hidden bg-white shadow-[2px_0_15px_rgba(0,0,0,0.2)]">
-          <Title />
-          <InputSubmit
-            startPlace={startPlace}
-            setStartPlace={setStartPlace}
-            goalPlace={goalPlace}
-            setGoalPlace={setGoalPlace}
-            setRouteList={setRouteList}
-            handleClickSearchRoutes={handleClickSearchRoutes}
-            setRestSpotModalOpen={setRestSpotModalOpen}
-            hasStartAndGoal={hasStartAndGoal}
-            setShowRouteList={setShowRouteList}
-            showRouteList={showRouteList}
-            addPlaceHistory={addPlaceHistory}
-            moveToLocation={moveToLocation}
+    <div className="bg-bg-weak flex h-dvh w-full overflow-hidden max-md:flex-col">
+      <aside className="border-divider z-10 flex h-full w-[400px] shrink-0 flex-col border-r bg-white max-lg:w-[360px] max-md:h-[58dvh] max-md:w-full max-md:border-r-0 max-md:border-b">
+        <header className="flex h-15 shrink-0 items-center gap-2.5 px-4">
+          <span className="bg-brand flex size-8 items-center justify-center rounded-[10px] text-white">
+            <Icon name="road" size={20} strokeWidth={2.2} />
+          </span>
+          <h1 className="text-lg leading-6 font-bold tracking-[-0.3px]">
+            RestSpotFinder
+          </h1>
+          <NoticeButton />
+        </header>
+
+        <div className="shrink-0 px-4 pt-1 pb-4">
+          <SearchBox
+            start={start}
+            goal={goal}
+            onSelect={handleSelectPlace}
+            onEdit={handleEdit}
+            onSwap={handleSwap}
           />
-          {/* 공지사항은 PathInfo가 아닐 때만 노출 */}
-          {!(routeList && showRouteList) && <Notice />}
-          {isGetRoutesLoading ? (
-            <Loading />
-          ) : (
-            <>
-              {routeList && showRouteList ? (
-                <PathInfo
-                  routeList={routeList}
-                  setRouteList={setRouteList}
-                  selectedRoute={selectedRoute}
-                  setSelectedRoute={setSelectedRoute}
-                  clickedRouteIndex={clickedRouteIndex}
-                  setClickedRouteIndex={setClickedRouteIndex}
-                  startPlace={startPlace}
-                  goalPlace={goalPlace}
-                  clickedMorePath={clickedMorePath}
-                  setClickedMorePath={setClickedMorePath}
-                  setRestSpotModalOpen={setRestSpotModalOpen}
-                  setClickedRestSpot={setClickedRestSpot}
+        </div>
+
+        {loading && phase !== 'quiet' && (
+          <RouteSkeleton slow={phase === 'slow'} />
+        )}
+
+        {error && (
+          <>
+            <div className="bg-bg-weak h-2 shrink-0" />
+            <ErrorState
+              kind={error}
+              onRetry={() => start && goal && runSearch(start, goal)}
+            />
+          </>
+        )}
+
+        {!routes && !loading && !error && (
+          <RecentList
+            items={recent.items}
+            onPick={handlePickRecent}
+            onRemove={recent.remove}
+          />
+        )}
+
+        {hasResult && (
+          <>
+            <RouteCards
+              cards={cards}
+              selectedId={routeId}
+              onSelect={card => handleSelectRoute(card.route.routeId!)}
+            />
+            <div className="bg-bg-weak h-2 shrink-0" />
+            <div
+              className={cx(
+                'shrink-0 border-b transition-colors duration-150',
+                listScrolled ? 'border-divider' : 'border-transparent',
+              )}
+            >
+              <p
+                aria-live="polite"
+                className="px-4 pt-4 pb-3 text-lg leading-6 font-bold tracking-[-0.3px]"
+              >
+                {restLoading ? '휴게소를 찾고 있어요' : summaryOf(stops)}
+              </p>
+              <FilterChips filters={filters} onToggle={toggleFilter} />
+            </div>
+            <div
+              className="min-h-0 flex-1 overflow-y-auto"
+              onScroll={e => setListScrolled(e.currentTarget.scrollTop > 0)}
+            >
+              {restLoading ? (
+                <RowsSkeleton />
+              ) : noRestLeft ? (
+                <EmptyFilter
+                  label={`${activeFilterNames} 있는`}
+                  onReset={() => setFilters(DEFAULT_FILTERS)}
                 />
               ) : (
-                <RecentSearch
-                  startPlace={startPlace}
-                  goalPlace={goalPlace}
-                  setStartPlace={setStartPlace}
-                  setGoalPlace={setGoalPlace}
-                  routeHistory={routeHistory}
-                  placeHistory={placeHistory}
-                  clearHistory={clearHistory}
-                  setSelectedRouteHistory={setSelectedRouteHistory}
-                  handleClickRecentSearch={handleClickRecentSearch}
-                  setClickedPlaceHistory={setClickedPlaceHistory}
+                <StopTimeline
+                  rows={timeline}
+                  selectedKey={activeKey}
+                  hoveredKey={hover?.key ?? null}
+                  scrollSignal={scrollSignal}
+                  onSelect={handleSelectRow}
+                  onHover={key => setHover(key ? { key, from: 'list' } : null)}
                 />
               )}
-            </>
-          )}
-        </div>
-      </div>
+            </div>
+          </>
+        )}
+      </aside>
 
-      <div className="box-border h-screen flex-grow overflow-x-hidden">
-        <NaverMap
-          start={startPlace}
-          goal={goalPlace}
-          routeList={routeList}
-          selectedRoute={selectedRoute}
-          setSelectedRoute={setSelectedRoute}
-          restSpotList={routeList && showRouteList ? restSpotList : undefined}
-          restSpotModalOpen={restSpotModalOpen}
-          setHoveredRestSpot={setHoveredRestSpot}
-          setClickedRestSpot={setClickedRestSpot}
-          clickedRestSpot={clickedRestSpot}
-          onMapReady={handleMapReady}
-        />
-      </div>
-      {/* RestAreaInfo와 RestAreaDetail을 flex row로 나란히 */}
-      {selectedRoute && restSpotModalOpen && (
-        <>
-          <div
-            className="fixed z-30 flex h-[100%] w-[28em] scale-90 flex-col backdrop-blur transition-[left,transform] duration-300 max-md:w-[72vw]"
-            style={{ left: navWidthPx, top: 0 }}
-          >
-            <RestAreaInfo
-              isActive={true}
-              route={selectedRoute}
-              restSpotModalOpen={restSpotModalOpen}
-              setRestSpotModalOpen={setRestSpotModalOpen}
-              hoveredRestSpot={hoveredRestSpot}
-              setHoveredRestSpot={setHoveredRestSpot}
-              clickedRestSpot={clickedRestSpot}
-              setClickedRestSpot={setClickedRestSpot}
-              clickedRouteIndex={clickedRouteIndex}
-              restSpotList={restSpotList}
-              isLoading={restSpotsLoading}
-              isFetching={restSpotsFetching}
-              setSelectedRestArea={setSelectedRestArea}
+      <main className="relative min-h-0 min-w-0 flex-1 bg-[#eef1ee]">
+        {/* 지도가 오기 전엔 회색 바탕만 두고, 오면 200ms 동안 나타난다 */}
+        <Suspense fallback={null}>
+          <div className="animate-fade-in h-full">
+            <NaverMap
+              start={start}
+              goal={goal}
+              routes={hasResult ? cardRoutes : undefined}
+              selectedRouteId={routeId}
+              onSelectRoute={handleSelectRoute}
+              restSpots={hasResult ? shownRest : undefined}
+              sleepSpots={hasResult ? shownSleep : undefined}
+              selectedKey={activeKey}
+              hoveredKey={hover?.key ?? null}
+              highlightKey={hover?.from === 'list' ? hover.key : null}
+              onSelectStop={handleSelectFromMap}
+              onHoverStop={key => setHover(key ? { key, from: 'map' } : null)}
+              onClearSelection={() => setSelectedKey(null)}
+              insets={{
+                top: 40,
+                bottom: 40,
+                left: 0,
+                right: selectedRest ? 360 + 48 : 0,
+              }}
+              fitSignal={fitSignal}
             />
           </div>
-          {selectedRestArea && (
-            <div
-              className="fixed z-40 flex h-[100%] w-[28em] scale-90 flex-col transition-[left,transform] duration-300"
-              style={{ left: `calc(${navWidthPx}px + 27em)`, top: 0 }}
-            >
-              <RestAreaDetail
-                restAreaId={selectedRestArea}
-                onClose={() => setSelectedRestArea(null)}
-              />
-            </div>
-          )}
-        </>
-      )}
+        </Suspense>
+
+        {card.shown && (
+          <div className="pointer-events-none absolute inset-6 flex items-start justify-end max-md:inset-3 max-md:items-end max-md:justify-center">
+            <RestAreaCard
+              spot={card.shown}
+              leaving={card.leaving}
+              onClose={() => setSelectedKey(null)}
+            />
+          </div>
+        )}
+
+        {hasResult && (
+          <button
+            type="button"
+            aria-label="경로 전체 보기"
+            title="경로 전체 보기"
+            onClick={() => setFitSignal(n => n + 1)}
+            className={cx(
+              'pressable hover:bg-bg-pressed absolute right-6 bottom-6 flex size-11 items-center justify-center rounded-xl bg-white shadow-[0_1px_4px_rgba(0,0,0,0.08)]',
+              selectedRest && 'max-md:hidden',
+            )}
+          >
+            <Icon name="fit" size={20} />
+          </button>
+        )}
+      </main>
     </div>
   )
 }
