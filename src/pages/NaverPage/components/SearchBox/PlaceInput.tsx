@@ -129,7 +129,7 @@ const PlaceInput = ({
           id={listId}
           role="listbox"
           aria-label={`${LABEL[type]} 검색 결과`}
-          className="animate-appear absolute top-full right-[-52px] left-[-14px] z-30 mt-1 max-h-80 overflow-y-auto rounded-xl bg-white py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]"
+          className="animate-drop absolute top-full right-[-52px] left-[-14px] z-30 mt-1 max-h-80 origin-top overflow-y-auto rounded-xl bg-white py-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]"
         >
           {results.map((result, index) => (
             <li

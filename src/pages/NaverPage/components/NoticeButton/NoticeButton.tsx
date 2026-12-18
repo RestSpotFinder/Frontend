@@ -66,7 +66,7 @@ const NoticeButton = () => {
         <div
           role="dialog"
           aria-label="공지사항"
-          className="animate-appear absolute top-full right-0 z-40 mt-1 max-h-[60vh] w-80 overflow-y-auto rounded-2xl bg-white p-2 shadow-[0_4px_16px_rgba(0,0,0,0.12)]"
+          className="animate-drop absolute top-full right-0 z-40 mt-1 max-h-[60vh] w-80 origin-top-right overflow-y-auto rounded-2xl bg-white p-2 shadow-[0_4px_16px_rgba(0,0,0,0.12)]"
         >
           {notices.length === 0 ? (
             <p className="text-fg-muted px-3 py-6 text-center text-sm">

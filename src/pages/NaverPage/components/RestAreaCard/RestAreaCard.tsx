@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import cx from 'clsx'
 import useGetDetailRestSpots from '@/apis/hooks/useGetDetailRestSpots'
 import Icon, { IconName } from '@/components/Icon/Icon'
 import { RestSpot } from '@/types'
@@ -33,6 +34,8 @@ const SectionTitle = ({ children }: { children: string }) => (
 
 interface RestAreaCardProps {
   spot: RestSpot
+  /** 닫히는 중: 들어온 길(아래)로 빠지며 흐려지고, 더는 누를 수 없다 */
+  leaving?: boolean
   onClose: () => void
 }
 
@@ -40,7 +43,11 @@ interface RestAreaCardProps {
  * 지도 오른쪽 위 상세 카드. 이름·방향·편의시설은 목록 값으로 바로 보여 주고,
  * 기름값과 메뉴는 불러오는 동안 그 자리만 반짝인다
  */
-const RestAreaCard = ({ spot, onClose }: RestAreaCardProps) => {
+const RestAreaCard = ({
+  spot,
+  leaving = false,
+  onClose,
+}: RestAreaCardProps) => {
   const {
     data: detail,
     isLoading,
@@ -68,7 +75,13 @@ const RestAreaCard = ({ spot, onClose }: RestAreaCardProps) => {
   return (
     <section
       aria-label={`${spot.name} 상세`}
-      className="animate-appear pointer-events-auto max-h-[calc(100%-48px)] w-[360px] max-w-[calc(100vw-48px)] overflow-y-auto rounded-2xl bg-white p-5 shadow-[0_4px_16px_rgba(0,0,0,0.12)] max-lg:w-[320px]"
+      aria-hidden={leaving || undefined}
+      className={cx(
+        leaving
+          ? 'animate-leave pointer-events-none'
+          : 'animate-appear pointer-events-auto',
+        'max-h-[calc(100%-48px)] w-[360px] max-w-[calc(100vw-48px)] overflow-y-auto rounded-2xl bg-white p-5 shadow-[0_4px_16px_rgba(0,0,0,0.12)] max-lg:w-[320px]',
+      )}
     >
       <div key={spot.restAreaId} className="animate-swap-in">
         <div className="flex items-start gap-2">

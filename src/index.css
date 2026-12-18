@@ -46,6 +46,10 @@ layer(base);
   --animate-appear: appear 200ms var(--ease-decel) both;
   --animate-fade-in: fade-in 200ms var(--ease-decel) both;
   --animate-swap-in: fade-in 120ms var(--ease-standard) both;
+  /* 버튼·입력칸 아래로 펼쳐지는 목록: 출발점 쪽에서 살짝 내려오며 커진다 (origin-top 과 함께 쓴다) */
+  --animate-drop: drop 150ms var(--ease-decel) both;
+  /* appear 로 들어온 것은 들어온 길(아래 8px)로 빠지며 흐려진다 */
+  --animate-leave: leave 150ms var(--ease-accel) both;
   --animate-shimmer: shimmer 1.2s linear infinite;
   --animate-spin-slow: spin 0.8s linear infinite;
 
@@ -58,6 +62,18 @@ layer(base);
   @keyframes fade-in {
     from {
       opacity: 0;
+    }
+  }
+  @keyframes drop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+  @keyframes leave {
+    to {
+      opacity: 0;
+      transform: translateY(8px);
     }
   }
   @keyframes shimmer {

@@ -21,7 +21,7 @@ import {
   summaryOf,
   toRouteCards,
 } from '@/lib/routeView'
-import { useLoadingPhase, useRecent } from '@/hooks'
+import { useLoadingPhase, usePresence, useRecent } from '@/hooks'
 import SearchBox from '../SearchBox/SearchBox'
 import NoticeButton from '../NoticeButton/NoticeButton'
 import RecentList from '../RecentList/RecentList'
@@ -114,6 +114,8 @@ const Main = () => {
   const selectedRest = activeKey?.startsWith('rest-')
     ? shownRest.find(spot => `rest-${spot.restAreaId}` === activeKey)
     : undefined
+  // 닫을 때도 카드가 들어온 길로 빠지도록 잠시 남겨 둔다
+  const card = usePresence(selectedRest)
   const noRestLeft =
     hasFacilityFilter(filters) &&
     !restLoading &&
@@ -363,10 +365,11 @@ const Main = () => {
           </div>
         </Suspense>
 
-        {selectedRest && (
+        {card.shown && (
           <div className="pointer-events-none absolute inset-6 flex items-start justify-end max-md:inset-3 max-md:items-end max-md:justify-center">
             <RestAreaCard
-              spot={selectedRest}
+              spot={card.shown}
+              leaving={card.leaving}
               onClose={() => setSelectedKey(null)}
             />
           </div>
