@@ -1,250 +1,334 @@
 import {
   Container as MapDiv,
+  Marker,
   NaverMap,
-  useNavermaps,
   Polyline,
+  useNavermaps,
 } from 'react-naver-maps'
 import {
   useCallback,
   useEffect,
   useEffectEvent,
   useMemo,
-  Dispatch,
-  SetStateAction,
   useRef,
   useState,
 } from 'react'
-import { CustomMarker, RestSpotMarker, SleepSpotMarker } from '@/components'
-import { Place, Route, RestSpot, SleepSpot } from '@/types'
+import { Place, RestSpot, Route, SleepSpot } from '@/types'
 import { boundsOf } from '@/lib/route'
-import InfoWindow from './InfoWindow'
-import { renderToString } from 'react-dom/server'
+
+export interface MapInsets {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
 
 interface NaverProps {
   start?: Place | null
   goal?: Place | null
-  waypoints?: Place[]
-  routeList?: Route[]
-  selectedRoute?: Route
-  setSelectedRoute: Dispatch<SetStateAction<Route | undefined>>
-  restSpotList?: RestSpot[]
-  sleepSpotList?: SleepSpot[]
-  /** 지도 왼쪽을 덮고 있는 패널 폭(px). 경로를 화면에 맞출 때 이만큼 비워 둔다 */
-  leftInsetPx?: number
-  setClickedRestSpot: Dispatch<SetStateAction<number | null>>
-  clickedRestSpot: number | null
-  onMapReady?: (mapRef: React.RefObject<naver.maps.Map | null>) => void
+  routes?: Route[]
+  selectedRouteId?: number
+  onSelectRoute: (routeId: number) => void
+  restSpots?: RestSpot[]
+  sleepSpots?: SleepSpot[]
+  selectedKey: string | null
+  hoveredKey: string | null
+  /** 목록에서 마우스를 올린 곳. 지도 표시를 1.15배로 키운다 */
+  highlightKey: string | null
+  onSelectStop: (key: string) => void
+  onHoverStop: (key: string | null) => void
+  onClearSelection: () => void
+  /** 경로를 맞출 때 지도 위를 덮는 카드 자리만큼 비워 둔다 */
+  insets: MapInsets
+  /** 바뀔 때마다 고른 경로 전체가 보이게 맞춘다 */
+  fitSignal: number
 }
+
+const reduceMotion = () =>
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+
+const escapeHtml = (text: string) =>
+  text.replace(
+    /[&<>"']/g,
+    char =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+        char
+      ]!,
+  )
+
+const START_HTML =
+  '<div style="width:14px;height:14px;border-radius:9999px;background:#fff;border:5px solid #0B7A4B;box-shadow:0 1px 4px rgba(0,0,0,.2);transform:translate(-50%,-50%)"></div>'
+const GOAL_HTML =
+  '<div style="width:20px;height:20px;box-sizing:border-box;border-radius:5px;background:#2a3038;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.2);transform:translate(-50%,-50%)"></div>'
 
 const Naver = ({
   start,
   goal,
-  waypoints,
-  routeList,
-  selectedRoute,
-  setSelectedRoute,
-  restSpotList,
-  sleepSpotList,
-  leftInsetPx = 0,
-  setClickedRestSpot,
-  clickedRestSpot,
-  onMapReady,
+  routes = [],
+  selectedRouteId,
+  onSelectRoute,
+  restSpots = [],
+  sleepSpots = [],
+  selectedKey,
+  hoveredKey,
+  highlightKey,
+  onSelectStop,
+  onHoverStop,
+  onClearSelection,
+  insets,
+  fitSignal,
 }: NaverProps) => {
   const navermaps = useNavermaps()
   const mapRef = useRef<naver.maps.Map | null>(null)
-  const [hoveredSpotName, setHoveredSpotName] = useState<string>('')
-  const [hoveredSpotPosition, setHoveredSpotPosition] = useState<{
-    lat: number
-    lng: number
-  } | null>(null)
+  const [map, setMap] = useState<naver.maps.Map | null>(null)
+  const [hoveredRouteId, setHoveredRouteId] = useState<number | null>(null)
 
-  // 지도가 만들어지는 순간 바깥(Main)에 알린다
-  const handleMapRef = useCallback(
-    (map: naver.maps.Map | null) => {
-      mapRef.current = map
-      if (map) onMapReady?.(mapRef)
-    },
-    [onMapReady],
-  )
+  const handleMapRef = useCallback((instance: naver.maps.Map | null) => {
+    mapRef.current = instance
+    setMap(instance)
+  }, [])
 
+  // 빈 곳을 누르면 고른 휴게소를 푼다
+  const clearSelection = useEffectEvent(onClearSelection)
   useEffect(() => {
-    if (!start) return
-    mapRef.current?.setCenter(
-      new naver.maps.LatLng(parseFloat(start.lat), parseFloat(start.lng)),
+    if (!map) return
+    const listener = naver.maps.Event.addListener(map, 'click', () =>
+      clearSelection(),
     )
-  }, [start])
 
-  useEffect(() => {
-    if (!goal) return
-    mapRef.current?.setCenter(
-      new naver.maps.LatLng(parseFloat(goal.lat), parseFloat(goal.lng)),
+    return () => naver.maps.Event.removeListener(listener)
+  }, [map])
+
+  // 장소를 고르면 그 자리로 옮긴다 (경로가 없을 때만)
+  const hasRoute = routes.length > 0
+  const panToPlace = useEffectEvent((place: Place | null | undefined) => {
+    if (!place || hasRoute) return
+    mapRef.current?.panTo(
+      new navermaps.LatLng(Number(place.lat), Number(place.lng)),
+      { duration: reduceMotion() ? 0 : 400, easing: 'easeOutCubic' },
     )
-  }, [goal])
+  })
+  useEffect(() => panToPlace(start), [start])
+  useEffect(() => panToPlace(goal), [goal])
 
-  // 경로마다 좌표가 수천 개라, 렌더링할 때마다 LatLng 객체를 다시 만들지 않도록 기억해 둔다
+  // 경로마다 좌표가 수천 개라 LatLng 객체를 한 번만 만든다
   const routePaths = useMemo(
     () =>
-      (routeList ?? []).map(route => ({
-        routeId: route.routeId,
-        routeOption: route.routeOption,
+      routes.map(route => ({
+        routeId: route.routeId!,
         latLngs: route.path.map(
           point => new navermaps.LatLng(point.lat, point.lng),
         ),
       })),
-    [routeList, navermaps],
+    [routes, navermaps],
   )
+  const selectedPath = routePaths.find(path => path.routeId === selectedRouteId)
 
-  // 경로를 고르면 경로 전체가 보이도록 지도를 맞춘다.
-  // 패널 폭이 바뀌었다고 다시 맞추지는 않도록 경로가 바뀔 때만 실행한다
-  const fitToSelectedRoute = useEffectEvent(() => {
+  // 고른 경로 전체가 보이게 맞춘다. 상세 카드 자리는 빼고 맞춘다
+  const selectedRoute = routes.find(route => route.routeId === selectedRouteId)
+  const fitRoute = useEffectEvent(() => {
     const bounds = selectedRoute && boundsOf(selectedRoute.path)
     if (!bounds || !mapRef.current) return
-
-    // 화면이 좁을 때 왼쪽 여백이 지도 폭을 넘지 않도록 제한한다
-    const mapWidth = mapRef.current.getSize().width
-    const left = Math.max(60, Math.min(60 + leftInsetPx, mapWidth - 240))
+    const { width } = mapRef.current.getSize()
+    const right = Math.min(insets.right, Math.max(0, width - 240))
 
     mapRef.current.fitBounds(
       new navermaps.LatLngBounds(
         new navermaps.LatLng(bounds.south, bounds.west),
         new navermaps.LatLng(bounds.north, bounds.east),
       ),
-      { top: 60, right: 60, bottom: 60, left },
+      {
+        top: insets.top,
+        right: right + 40,
+        bottom: insets.bottom,
+        left: insets.left + 40,
+      },
     )
   })
-  const selectedRouteId = selectedRoute?.routeId
-  useEffect(() => {
-    fitToSelectedRoute()
-  }, [selectedRouteId])
+  useEffect(() => fitRoute(), [selectedRouteId, fitSignal, map])
 
-  const handleClickRoute = (routeOption: string) => {
-    setSelectedRoute(
-      routeList?.find(route => route.routeOption === routeOption),
+  // 휴게소를 고르면 지도를 400ms 동안 그 자리로 옮긴다
+  const selectedStop = useMemo(() => {
+    if (!selectedKey) return null
+    const [kind, id] = selectedKey.split('-')
+    if (kind === 'rest') {
+      const spot = restSpots.find(s => s.restAreaId === Number(id))
+
+      return spot && { name: spot.name, lat: spot.lat, lng: spot.lng, sub: '' }
+    }
+    const spot = sleepSpots.find(s => s.sleepAreaId === Number(id))
+
+    return (
+      spot && {
+        name: `${spot.name} 졸음쉼터`,
+        lat: spot.latitude,
+        lng: spot.longitude,
+        sub: [
+          spot.parkingSpaceCount > 0 && `주차 ${spot.parkingSpaceCount}면`,
+          spot.hasRestroom && '화장실',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      }
     )
-  }
+  }, [selectedKey, restSpots, sleepSpots])
 
-  const showInfoWindow = (name: string, lat: number, lng: number) => {
-    setHoveredSpotName(name)
-    setHoveredSpotPosition({ lat, lng })
-  }
-
-  const hideInfoWindow = () => {
-    setHoveredSpotName('')
-    setHoveredSpotPosition(null)
-  }
-
-  // 마우스를 올린 지점에 이름 창을 띄우고, 바뀌거나 사라지면 이전 창을 닫는다
   useEffect(() => {
-    const map = mapRef.current
-    if (!map || !hoveredSpotName || !hoveredSpotPosition) return
+    if (!selectedStop || !mapRef.current) return
+    mapRef.current.panTo(
+      new navermaps.LatLng(selectedStop.lat, selectedStop.lng),
+      { duration: reduceMotion() ? 0 : 400, easing: 'easeOutCubic' },
+    )
+    // 같은 휴게소면 다시 옮기지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKey])
 
+  // 마우스를 올린 곳, 없으면 고른 곳 위에 이름 말풍선을 띄운다
+  const hoveredStop = useMemo(() => {
+    if (!hoveredKey || hoveredKey === selectedKey) return null
+    const [kind, id] = hoveredKey.split('-')
+    if (kind === 'rest') {
+      const spot = restSpots.find(s => s.restAreaId === Number(id))
+
+      return spot && { name: spot.name, lat: spot.lat, lng: spot.lng, sub: '' }
+    }
+    const spot = sleepSpots.find(s => s.sleepAreaId === Number(id))
+
+    return (
+      spot && {
+        name: `${spot.name} 졸음쉼터`,
+        lat: spot.latitude,
+        lng: spot.longitude,
+        sub: '',
+      }
+    )
+  }, [hoveredKey, selectedKey, restSpots, sleepSpots])
+  const bubble = hoveredStop ?? selectedStop
+
+  useEffect(() => {
+    if (!map || !bubble) return
     const infoWindow = new navermaps.InfoWindow({
-      content: renderToString(<InfoWindow name={hoveredSpotName} />),
-      position: new navermaps.LatLng(
-        hoveredSpotPosition.lat,
-        hoveredSpotPosition.lng,
-      ),
-      pixelOffset: new navermaps.Point(0, -24),
+      content: `<div class="map-bubble">${escapeHtml(bubble.name)}${
+        bubble.sub ? `<small>${escapeHtml(bubble.sub)}</small>` : ''
+      }</div>`,
+      position: new navermaps.LatLng(bubble.lat, bubble.lng),
+      pixelOffset: new navermaps.Point(0, -22),
       backgroundColor: 'transparent',
       borderColor: 'transparent',
       borderWidth: 0,
       disableAnchor: true,
+      disableAutoPan: true,
     })
-    infoWindow.setMap(map)
+    infoWindow.open(map, new navermaps.LatLng(bubble.lat, bubble.lng))
 
-    return () => infoWindow.setMap(null)
-  }, [hoveredSpotName, hoveredSpotPosition, navermaps])
+    return () => infoWindow.close()
+  }, [map, bubble, navermaps])
 
   return (
-    <MapDiv style={{ width: '100%', height: '100dvh' }}>
+    <MapDiv style={{ width: '100%', height: '100%' }}>
       <NaverMap
-        defaultCenter={new navermaps.LatLng(37.3595704, 127.105399)}
-        defaultZoom={12}
+        defaultCenter={new navermaps.LatLng(36.5, 127.8)}
+        defaultZoom={7}
+        scaleControl={false}
+        logoControlOptions={{ position: navermaps.Position.BOTTOM_LEFT }}
+        mapDataControl={false}
         ref={handleMapRef}
       >
-        {start && (
-          <CustomMarker
-            position={{
-              lat: parseFloat(start.lat),
-              lng: parseFloat(start.lng),
-            }}
-            type="start"
-          />
-        )}
-        {goal && (
-          <CustomMarker
-            position={{
-              lat: parseFloat(goal.lat),
-              lng: parseFloat(goal.lng),
-            }}
-            type="goal"
-          />
-        )}
-        {waypoints &&
-          waypoints.map((waypoint, idx) => {
-            return (
-              <CustomMarker
-                position={{
-                  lat: parseFloat(waypoint.lat),
-                  lng: parseFloat(waypoint.lng),
-                }}
-                type="waypoints"
-                key={idx}
-                waypointsIndex={idx + 1}
-              />
-            )
-          })}
-        {restSpotList &&
-          restSpotList.map(spot => {
-            return (
-              <div key={spot.restAreaId}>
-                <RestSpotMarker
-                  position={{
-                    lat: spot.lat,
-                    lng: spot.lng,
-                  }}
-                  onClick={() => setClickedRestSpot(spot.restAreaId)}
-                  onDoubleClick={() => window.open(spot.naverMapUrl, '_blank')}
-                  onMouseEnter={() =>
-                    showInfoWindow(spot.name, spot.lat, spot.lng)
-                  }
-                  onMouseLeave={hideInfoWindow}
-                  clicked={clickedRestSpot === spot.restAreaId}
-                />
-              </div>
-            )
-          })}
-        {sleepSpotList &&
-          sleepSpotList.map(spot => (
-            <SleepSpotMarker
-              key={spot.sleepAreaId}
-              position={{ lat: spot.latitude, lng: spot.longitude }}
-              onMouseEnter={() =>
-                showInfoWindow(
-                  `${spot.name} 졸음쉼터`,
-                  spot.latitude,
-                  spot.longitude,
-                )
-              }
-              onMouseLeave={hideInfoWindow}
-            />
-          ))}
-        {start &&
-          goal &&
-          routePaths.map(path => (
+        {routePaths
+          .filter(path => path.routeId !== selectedRouteId)
+          .map(path => (
             <Polyline
               key={path.routeId}
               path={path.latLngs}
+              strokeColor={
+                hoveredRouteId === path.routeId ? '#9aa0a8' : '#c9ccd1'
+              }
+              strokeWeight={7}
               strokeLineCap="round"
               strokeLineJoin="round"
-              strokeColor={`${path.routeOption === selectedRoute?.routeOption ? '#2DB400' : '#A9A9A9'}`}
-              strokeOpacity={0.8}
-              strokeWeight={6}
-              clickable={true}
-              onClick={() => handleClickRoute(path.routeOption)}
-              zIndex={selectedRoute?.routeOption === path.routeOption ? 1 : 0}
+              clickable
+              onClick={() => onSelectRoute(path.routeId)}
+              onMouseover={() => setHoveredRouteId(path.routeId)}
+              onMouseout={() => setHoveredRouteId(null)}
+              zIndex={0}
             />
           ))}
+        {selectedPath && (
+          <Polyline
+            key={`outline-${selectedPath.routeId}`}
+            path={selectedPath.latLngs}
+            strokeColor="#075C38"
+            strokeWeight={11}
+            strokeLineCap="round"
+            strokeLineJoin="round"
+            zIndex={1}
+          />
+        )}
+        {selectedPath && (
+          <Polyline
+            key={`line-${selectedPath.routeId}`}
+            path={selectedPath.latLngs}
+            strokeColor="#14A866"
+            strokeWeight={7}
+            strokeLineCap="round"
+            strokeLineJoin="round"
+            zIndex={2}
+          />
+        )}
+
+        {start && (
+          <Marker
+            position={
+              new navermaps.LatLng(Number(start.lat), Number(start.lng))
+            }
+            icon={{ content: START_HTML }}
+            zIndex={50}
+          />
+        )}
+        {goal && (
+          <Marker
+            position={new navermaps.LatLng(Number(goal.lat), Number(goal.lng))}
+            icon={{ content: GOAL_HTML }}
+            zIndex={50}
+          />
+        )}
+
+        {sleepSpots.map(spot => {
+          const key = `sleep-${spot.sleepAreaId}`
+
+          return (
+            <Marker
+              key={key}
+              position={new navermaps.LatLng(spot.latitude, spot.longitude)}
+              title={`${spot.name} 졸음쉼터`}
+              icon={{
+                content: `<div class="map-dot" data-selected="${key === selectedKey}" data-hover="${key === highlightKey}"></div>`,
+              }}
+              zIndex={key === selectedKey ? 90 : 10}
+              onClick={() => onSelectStop(key)}
+              onMouseover={() => onHoverStop(key)}
+              onMouseout={() => onHoverStop(null)}
+            />
+          )
+        })}
+        {restSpots.map(spot => {
+          const key = `rest-${spot.restAreaId}`
+
+          return (
+            <Marker
+              key={key}
+              position={new navermaps.LatLng(spot.lat, spot.lng)}
+              title={spot.name}
+              icon={{
+                content: `<div class="map-pin" data-selected="${key === selectedKey}" data-hover="${key === highlightKey}">P</div>`,
+              }}
+              zIndex={key === selectedKey ? 100 : 20}
+              onClick={() => onSelectStop(key)}
+              onMouseover={() => onHoverStop(key)}
+              onMouseout={() => onHoverStop(null)}
+            />
+          )
+        })}
       </NaverMap>
     </MapDiv>
   )
