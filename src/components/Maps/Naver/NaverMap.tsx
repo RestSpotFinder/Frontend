@@ -57,7 +57,7 @@ const escapeHtml = (text: string) =>
   )
 
 const START_HTML =
-  '<div style="width:14px;height:14px;border-radius:9999px;background:#fff;border:5px solid #0B7A4B;box-shadow:0 1px 4px rgba(0,0,0,.2);transform:translate(-50%,-50%)"></div>'
+  '<div style="width:14px;height:14px;border-radius:9999px;background:#fff;border:5px solid #006B3F;box-shadow:0 1px 4px rgba(0,0,0,.2);transform:translate(-50%,-50%)"></div>'
 const GOAL_HTML =
   '<div style="width:20px;height:20px;box-sizing:border-box;border-radius:5px;background:#2a3038;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.2);transform:translate(-50%,-50%)"></div>'
 

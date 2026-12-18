@@ -13,8 +13,8 @@ layer(base);
     'Pretendard Variable', Pretendard, 'Noto Sans KR', 'Apple SD Gothic Neo',
     'Malgun Gothic', system-ui, sans-serif;
 
-  --color-brand: #0b7a4b;
-  --color-brand-pressed: #075c38;
+  --color-brand: #006b3f;
+  --color-brand-pressed: #004d2d;
   --color-brand-weak: #e8f5ee;
   --color-route: #14a866;
 
