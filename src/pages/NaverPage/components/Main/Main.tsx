@@ -22,6 +22,7 @@ import {
   toRouteCards,
 } from '@/lib/routeView'
 import { track } from '@/lib/analytics'
+import { reportError } from '@/lib/monitoring'
 import { useLoadingPhase, usePresence, useRecent } from '@/hooks'
 import SearchBox from '../SearchBox/SearchBox'
 import NoticeButton from '../NoticeButton/NoticeButton'
@@ -187,6 +188,7 @@ const Main = () => {
           elapsed_ms: Date.now() - startedAt,
         },
       })
+      reportError(e, 'route')
       setSearch({ startedAt: null, error: errorKindOf(e) })
     }
   }
