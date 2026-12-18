@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import cx from 'clsx'
 import useGetDetailRestSpots from '@/apis/hooks/useGetDetailRestSpots'
 import Icon, { IconName } from '@/components/Icon/Icon'
+import { track } from '@/lib/analytics'
 import { RestSpot } from '@/types'
 
 const FACILITIES: {
@@ -138,7 +139,10 @@ const RestAreaCard = ({
         ) : isError ? (
           <button
             type="button"
-            onClick={() => refetch()}
+            onClick={() => {
+              track({ name: 'retry_clicked', params: { where: 'detail' } })
+              refetch()
+            }}
             className="pressable bg-bg-weak h-9 rounded-lg px-3 text-sm font-bold"
           >
             다시 불러오기
@@ -180,6 +184,12 @@ const RestAreaCard = ({
         {spot.naverMapUrl && (
           <a
             href={spot.naverMapUrl}
+            onClick={() =>
+              track({
+                name: 'navigation_started',
+                params: { rest_area_name: spot.name, opened: true },
+              })
+            }
             target="_blank"
             rel="noopener noreferrer"
             className="pressable bg-bg-weak text-fg mt-5 flex h-10 items-center justify-center gap-1.5 rounded-lg text-sm font-bold hover:bg-[#e9ebee]"
